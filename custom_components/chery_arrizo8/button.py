@@ -30,8 +30,6 @@ NAMES = {
     "sunroof_open": "打开天窗（实验）",
     "sunroof_close": "关闭天窗（实验）",
     "sunroof_tilt": "翘起天窗（实验）",
-    "air_on": "开启空调 22°C（实验）",
-    "air_off": "关闭空调（实验）",
 }
 ICONS = {
     "find_car": "mdi:car-light-high",
@@ -43,8 +41,6 @@ ICONS = {
     "sunroof_open": "mdi:car-convertible",
     "sunroof_close": "mdi:car-convertible",
     "sunroof_tilt": "mdi:car-convertible",
-    "air_on": "mdi:air-conditioner",
-    "air_off": "mdi:air-conditioner",
 }
 
 

@@ -68,6 +68,21 @@ class RequestBuildingTests(unittest.TestCase):
         })
         self.assertNotIn("sunroof_open", request[const.CONF_CONTROLS])
 
+    def test_air_temperature_is_signed_into_the_request(self):
+        bundle = personal.requests_for_token("a.b.c", {
+            personal.CONF_VIN: "L" + "0" * 16,
+            personal.CONF_USER_ID: "new-user",
+            personal.CONF_AIR_TYPE: "1",
+        })
+        base = bundle[const.CONF_CONTROLS]["air_on"]
+        adjusted = personal.air_control_for_temperature(base, 24.5)
+        inner = json.loads(json.loads(adjusted["body"])["data"])
+        self.assertEqual(inner["airTemperature"], "24.5")
+        self.assertEqual(inner["airTime"], "15")
+        self.assertEqual(inner["airState"], 1)
+        self.assertNotEqual(signing.sign_capture(base, personal.signing_key())["body"],
+                            signing.sign_capture(adjusted, personal.signing_key())["body"])
+
 
 if __name__ == "__main__":
     unittest.main()

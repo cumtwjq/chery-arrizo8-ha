@@ -112,3 +112,12 @@ def requests_for_token(token: str, source: dict[str, Any] | None = None) -> dict
         CONF_CAPTURE: status,
         CONF_CONTROLS: controls,
     }
+
+
+def air_control_for_temperature(control: dict[str, Any], temperature: float) -> dict[str, Any]:
+    """Set the requested temperature before signing a fresh HVAC command."""
+    envelope = json.loads(control["body"])
+    data = json.loads(envelope["data"])
+    data["airTemperature"] = f"{temperature:.1f}"
+    envelope["data"] = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return {**control, "body": json.dumps(envelope, ensure_ascii=False, separators=(",", ":"))}

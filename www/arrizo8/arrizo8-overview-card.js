@@ -129,7 +129,7 @@ class Arrizo8OverviewCard extends HTMLElement {
     if (!this._config || !value) return;
     const states = [
       ...Object.keys(FIELD_LABELS).map((key) => this._state(key)),
-      ...["lock_control", "find_car_control", "air_on_control", "air_off_control", "windows_close_control", "trunk_open_control", "sunroof_close_control"].map((key) => this._controlEntity(key)?.state),
+      ...["lock_control", "find_car_control", "climate_control", "windows_close_control", "trunk_open_control", "sunroof_close_control"].map((key) => this._controlEntity(key)?.state),
     ];
     if (this._previousStates?.every((state, index) => state === states[index])) return;
     this._previousStates = states;
@@ -186,8 +186,7 @@ class Arrizo8OverviewCard extends HTMLElement {
     const names = {
       lock_control: ["switch.", "车锁（解锁为开）"],
       find_car_control: ["button.", "寻车闪灯"],
-      air_on_control: ["button.", "开启空调 22°C（实验）"],
-      air_off_control: ["button.", "关闭空调（实验）"],
+      climate_control: ["climate.", "智能空调（实验）"],
       windows_close_control: ["button.", "全部车窗关闭（实验）"],
       trunk_open_control: ["button.", "打开后备厢（实验）"],
       sunroof_close_control: ["button.", "关闭天窗（实验）"],
@@ -350,10 +349,10 @@ class Arrizo8OverviewCard extends HTMLElement {
 
           <div class="right-column">
           <div class="info-pair">
-            <div class="glass-panel climate">
+            <div class="glass-panel climate ${this._controlEntity("climate_control") ? "climate-action" : ""}" id="climate-panel" ${this._controlEntity("climate_control") ? 'role="button" tabindex="0" aria-label="打开空调控制"' : ""}>
               <div class="panel-label"><span class="icon">✳</span> 智能空调</div>
               <div class="panel-main">${esc(air)} ${temp == null ? "" : `<span>· ${Math.round(temp)}°C</span>`}</div>
-              <div class="panel-sub">${this._controlEntity("air_on_control") && this._controlEntity("air_off_control") ? '<button class="text-control" id="air-control">切换空调（实验）</button>' : '仅显示车况'}</div>
+              <div class="panel-sub">${this._controlEntity("climate_control") ? '点击设置温度和开关（实验）' : '仅显示车况'}</div>
             </div>
             <div class="glass-panel location" id="location-panel" role="button" tabindex="0" aria-label="打开车辆地图">
                <div class="map-host" style="background-image:url('${imgBase}/backgrounds/map-preview.svg')" aria-hidden="true">
@@ -396,8 +395,17 @@ class Arrizo8OverviewCard extends HTMLElement {
     const panel = this.shadowRoot.getElementById("location-panel");
     this.shadowRoot.getElementById("lock-control")?.addEventListener("click", () =>
       this._runControl("lock_control", lock === "已解锁" ? "锁车" : "解锁", lock === "已解锁" ? "turn_off" : "turn_on"));
-    this.shadowRoot.getElementById("air-control")?.addEventListener("click", () =>
-      this._runControl(air === "开启" ? "air_off_control" : "air_on_control", air === "开启" ? "关闭空调" : "开启空调", "press"));
+    const climatePanel = this.shadowRoot.getElementById("climate-panel");
+    const openClimate = () => {
+      const target = this._controlEntity("climate_control");
+      if (target) this.dispatchEvent(new CustomEvent("hass-more-info", {
+        detail: { entityId: target.id }, bubbles: true, composed: true,
+      }));
+    };
+    climatePanel?.addEventListener("click", openClimate);
+    climatePanel?.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openClimate(); }
+    });
     for (const [id, key, label] of [
       ["find-car-control", "find_car_control", "寻车闪灯"],
       ["windows-close-control", "windows_close_control", "关闭全部车窗"],
@@ -692,10 +700,12 @@ Arrizo8OverviewCard.css = `
   .panel-main { font-size:22px; margin-top:14px; font-weight:400; }
   .panel-main span { font-size:17px; }
   .panel-sub { margin-top:6px; font-size:12px; color:#777; }
-  .text-control { border:0; padding:0; background:none; color:#176e94; font:inherit; cursor:pointer; }
+  .climate-action { cursor:pointer; }
+  .climate-action:hover { background:rgba(255,255,255,.91); }
+  .climate-action:focus-visible { outline:2px solid #3ba9d5; }
   .control-row { display:flex; flex-wrap:wrap; gap:7px; margin-top:9px; }
   .control-row button { border:1px solid rgba(74,119,145,.17); border-radius:10px; padding:7px 10px; background:rgba(255,255,255,.78); color:#203947; font-size:12px; line-height:1.25; font-family:inherit; cursor:pointer; }
-  .control-row button:hover,.text-control:hover,.lock:not(:disabled):hover { background:#e7f5fa; }
+  .control-row button:hover,.lock:not(:disabled):hover { background:#e7f5fa; }
   .location { position:relative; cursor:pointer; padding:0 !important; }
   .location:focus-visible { outline:2px solid #3ba9d5; }
    .map-host { position:absolute; inset:0; background-color:#f5f6f5; background-position:center; background-size:cover; pointer-events:none; }

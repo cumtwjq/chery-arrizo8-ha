@@ -24,7 +24,7 @@ from .personal import (
     CONF_APP_LAST_REFRESH, CONF_APP_REFRESH_TOKEN, requests_for_token, token_from_entry,
 )
 
-PLATFORMS = ["sensor", "device_tracker", "button", "switch"]
+PLATFORMS = ["sensor", "device_tracker", "button", "switch", "climate"]
 _LOGGER = logging.getLogger(__name__)
 
 
