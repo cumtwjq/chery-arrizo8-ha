@@ -1,4 +1,4 @@
-"""Read-only vehicle status for the Chinese Chery app."""
+"""Vehicle status and controls from an account login and SDK signatures."""
 
 from __future__ import annotations
 
@@ -16,58 +16,84 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .api import CaptureAuthError, CaptureError, fetch_vehicle_status, with_access_token
+from .api import CaptureAuthError, CaptureError, fetch_vehicle_status
 from .app_auth import AppCredentialError, AppTokenError, renew_vehicle_token
-from .const import CONF_APP_LAST_REFRESH, CONF_APP_REFRESH_TOKEN, CONF_CAPTURE, DOMAIN, POLL_MINUTES
+from .const import CONF_CAPTURE, DOMAIN, POLL_MINUTES
 from .credentials import WARNING_BEFORE_EXPIRY, token_expiry
-from .renewal import renewal_due
+from .personal import (
+    CONF_APP_LAST_REFRESH, CONF_APP_REFRESH_TOKEN, requests_for_token, token_from_entry,
+)
 
-PLATFORMS = ["sensor", "device_tracker"]
+PLATFORMS = ["sensor", "device_tracker", "button", "switch"]
 _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up one vehicle."""
+    token = token_from_entry(dict(entry.data))
+    if not token:
+        raise ConfigEntryAuthFailed("缺少车辆访问令牌，请在集成配置中重新登录")
+    try:
+        personal_data = requests_for_token(token, dict(entry.data))
+    except ValueError as err:
+        raise ConfigEntryAuthFailed("请在集成配置中重新登录以完成账号版升级") from err
+    if any(entry.data.get(key) != value for key, value in personal_data.items()):
+        hass.config_entries.async_update_entry(entry, data={**entry.data, **personal_data})
     session = async_get_clientsession(hass)
-    state = dict(entry.data)
     normal_interval = timedelta(minutes=POLL_MINUTES)
 
     async def renew() -> None:
-        """Save a rotated App credential together with its new vehicle token."""
-        refresh, vehicle_token = await renew_vehicle_token(session, state[CONF_APP_REFRESH_TOKEN])
-        state.update({
-            CONF_CAPTURE: with_access_token(state[CONF_CAPTURE], vehicle_token),
-            CONF_APP_REFRESH_TOKEN: refresh,
+        refresh = entry.data.get(CONF_APP_REFRESH_TOKEN)
+        if not refresh:
+            return
+        new_refresh, vehicle_token, dtsp_user_id = await renew_vehicle_token(session, refresh)
+        identity = dict(entry.data)
+        if dtsp_user_id:
+            identity["user_id"] = dtsp_user_id
+        hass.config_entries.async_update_entry(entry, data={
+            **entry.data,
+            **requests_for_token(vehicle_token, identity),
+            CONF_APP_REFRESH_TOKEN: new_refresh,
             CONF_APP_LAST_REFRESH: datetime.now(timezone.utc).isoformat(),
         })
-        hass.config_entries.async_update_entry(entry, data=dict(state))
 
     async def update() -> dict:
         try:
-            renewed = False
-            if renewal_due(state):
-                await renew()
-                renewed = True
-            try:
-                status = await fetch_vehicle_status(session, state[CONF_CAPTURE])
-            except CaptureAuthError as err:
-                if not state.get(CONF_APP_REFRESH_TOKEN):
-                    raise ConfigEntryAuthFailed("奇瑞车况登录凭证已被拒绝，请更新车况请求") from err
-                if renewed:
-                    raise ConfigEntryAuthFailed("车况令牌已更新，但签名请求仍被拒绝，请重新抓取车况请求") from err
-                await renew()
+            if entry.data.get(CONF_APP_REFRESH_TOKEN):
+                now = datetime.now(timezone.utc)
                 try:
-                    status = await fetch_vehicle_status(session, state[CONF_CAPTURE])
+                    last = datetime.fromisoformat(entry.data.get(CONF_APP_LAST_REFRESH, ""))
+                except ValueError:
+                    last = datetime.min.replace(tzinfo=timezone.utc)
+                expiry = token_expiry(entry.data[CONF_CAPTURE])
+                if (now - last >= timedelta(days=1) or
+                        (expiry is not None and expiry - now <= timedelta(days=1)
+                         and now - last >= timedelta(hours=1))):
+                    await renew()
+            status = await fetch_vehicle_status(session, entry.data[CONF_CAPTURE])
+        except CaptureAuthError as err:
+            if entry.data.get(CONF_APP_REFRESH_TOKEN):
+                try:
+                    await renew()
+                    status = await fetch_vehicle_status(session, entry.data[CONF_CAPTURE])
+                except AppCredentialError as refresh_err:
+                    raise ConfigEntryAuthFailed("奇瑞 App 自动续期凭证已失效，请更新") from refresh_err
                 except CaptureAuthError as retry_err:
-                    raise ConfigEntryAuthFailed("车况令牌已更新，但签名请求仍被拒绝，请重新抓取车况请求") from retry_err
+                    raise ConfigEntryAuthFailed("奇瑞车况令牌续期后仍被拒绝") from retry_err
+            else:
+                raise ConfigEntryAuthFailed("奇瑞车况登录凭证已被拒绝，请重新登录") from err
         except AppCredentialError as err:
-            raise ConfigEntryAuthFailed("奇瑞 App 刷新凭证已失效，请更新") from err
+            raise ConfigEntryAuthFailed("奇瑞 App 自动续期凭证已失效，请更新") from err
         except AppTokenError as err:
             raise UpdateFailed("奇瑞 App 暂未返回新的车况令牌") from err
         except ClientResponseError as err:
             if err.status == 429:
                 coordinator.update_interval = timedelta(hours=1)
-                raise UpdateFailed("奇瑞接口返回限流，自动查询暂停约一小时") from err
+                try:
+                    failure = UpdateFailed("奇瑞接口返回限流，自动查询暂停约一小时", retry_after=3600)
+                except TypeError:
+                    failure = UpdateFailed("奇瑞接口返回限流，自动查询暂停约一小时")
+                raise failure from err
             raise UpdateFailed(f"奇瑞车况服务器返回 HTTP {err.status}") from err
         except (ClientError, asyncio.TimeoutError) as err:
             raise UpdateFailed("无法连接奇瑞车况服务器，请检查网络") from err
@@ -86,7 +112,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         update_interval=normal_interval,
     )
     await coordinator.async_config_entry_first_refresh()
-    if state.get(CONF_APP_REFRESH_TOKEN):
+    if entry.data.get(CONF_APP_REFRESH_TOKEN):
         ir.async_delete_issue(hass, DOMAIN, f"credential_expiring_{entry.entry_id}")
     else:
         _schedule_expiry_warning(hass, entry)

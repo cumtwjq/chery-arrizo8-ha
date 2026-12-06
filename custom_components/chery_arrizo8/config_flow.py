@@ -1,12 +1,14 @@
-"""Configure one read-only vehicle from a signed request and optional App renewal."""
+"""Set up an Arrizo8 from account login, without captured requests."""
 
 from __future__ import annotations
 
 import hashlib
+import json
+import asyncio
 from datetime import datetime, timezone
-from typing import Any, Mapping
 
 import voluptuous as vol
+from aiohttp import ClientError, ClientResponseError
 
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntry, OptionsFlow
@@ -15,126 +17,231 @@ from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .api import CaptureAuthError, CaptureError, fetch_vehicle_status, parse_capture, with_access_token
-from .app_auth import AppCredentialError, renew_vehicle_token
-from .const import CONF_APP_LAST_REFRESH, CONF_APP_REFRESH_TOKEN, CONF_CAPTURE, DOMAIN
+from .account_login import LoginError, LoginResult, password_login
+from .api import (
+    CaptureAuthError, CaptureFormatError, CaptureRejectedError,
+    CaptureSigningError, fetch_vehicle_status,
+)
+from .const import DOMAIN
+from .personal import (
+    CONF_AIR_TYPE, CONF_APP_LAST_REFRESH, CONF_APP_REFRESH_TOKEN, CONF_SUNROOF_TYPE, CONF_VIN,
+    requests_for_token,
+)
 
-CONF_REQUEST_JSON = "request_json"
-
-FORM_SCHEMA = vol.Schema({
-    vol.Optional(CONF_REQUEST_JSON): selector.TextSelector(
-        selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
-    ),
-    vol.Optional(CONF_APP_REFRESH_TOKEN): selector.TextSelector(
+CONF_PHONE = "phone"
+CONF_PASSWORD = "password"
+LOGIN_SCHEMA = vol.Schema({
+    vol.Required(CONF_PHONE): selector.TextSelector(),
+    vol.Required(CONF_PASSWORD): selector.TextSelector(
         selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
     ),
 })
 
 
-async def _validate(
-    hass, user_input: dict[str, Any], existing: Mapping[str, Any] | None = None
-) -> tuple[dict[str, Any] | None, str | None]:
-    """Validate imports without replacing a working entry on failure."""
-    raw_capture = str(user_input.get(CONF_REQUEST_JSON) or "").strip()
-    raw_refresh = str(user_input.get(CONF_APP_REFRESH_TOKEN) or "").strip()
-    if not raw_capture and not raw_refresh:
-        return None, "missing_input"
+def _entry_data(result: LoginResult, vin: str) -> dict:
+    vehicle = next(car for car in result.vehicles if car.vin == vin)
+    data = requests_for_token(result.sdk_token, {
+        CONF_VIN: vin, "user_id": result.user_id,
+        CONF_SUNROOF_TYPE: vehicle.sunroof_type,
+        CONF_AIR_TYPE: vehicle.air_type,
+    })
+    data[CONF_APP_REFRESH_TOKEN] = result.refresh_token
+    data[CONF_APP_LAST_REFRESH] = datetime.now(timezone.utc).isoformat()
+    return data
+
+
+def _vehicle_id(vin: str) -> str:
+    return hashlib.sha256(vin.encode("ascii")).hexdigest()
+
+
+def _configured_vin(entry: ConfigEntry) -> str | None:
+    """Read the selected VIN, including a one-time migration from the old entry."""
+    vin = entry.data.get(CONF_VIN)
+    if isinstance(vin, str) and len(vin) == 17:
+        return vin
     try:
-        capture = parse_capture(raw_capture) if raw_capture else dict(existing[CONF_CAPTURE])
-    except (CaptureError, KeyError, TypeError):
-        return None, "invalid_capture"
-
-    refresh = raw_refresh or (existing.get(CONF_APP_REFRESH_TOKEN, "") if existing else "")
-    data = dict(existing or {})
-    session = async_get_clientsession(hass)
-    if refresh:
-        try:
-            refresh, vehicle_token = await renew_vehicle_token(session, refresh)
-            capture = with_access_token(capture, vehicle_token)
-        except AppCredentialError:
-            return None, "invalid_refresh"
-        except Exception:
-            return None, "cannot_connect"
-        data[CONF_APP_REFRESH_TOKEN] = refresh
-        data[CONF_APP_LAST_REFRESH] = datetime.now(timezone.utc).isoformat()
-
-    try:
-        await fetch_vehicle_status(session, capture)
-    except CaptureAuthError:
-        return None, "invalid_auth"
-    except Exception:
-        return None, "cannot_connect"
-    data[CONF_CAPTURE] = capture
-    return data, None
+        envelope = json.loads(entry.data["capture"]["body"])
+        vin = json.loads(envelope["data"])["vin"]
+    except (KeyError, TypeError, ValueError):
+        return None
+    return vin if isinstance(vin, str) and len(vin) == 17 else None
 
 
-def _vehicle_id(data: Mapping[str, Any]) -> str:
-    return hashlib.sha256(data[CONF_CAPTURE]["url"].encode()).hexdigest()
+def _status_error(error: Exception) -> str:
+    if isinstance(error, CaptureSigningError):
+        return "status_signing_failed"
+    if isinstance(error, CaptureAuthError):
+        return "status_auth_rejected"
+    if isinstance(error, CaptureRejectedError):
+        return "status_server_rejected"
+    if isinstance(error, CaptureFormatError):
+        return "status_format_error"
+    if isinstance(error, ClientResponseError):
+        if error.status in (401, 403):
+            return "status_auth_rejected"
+        if error.status == 429:
+            return "status_rate_limited"
+        if 400 <= error.status < 500:
+            return "status_http_rejected"
+        return "status_server_error"
+    if isinstance(error, (ClientError, asyncio.TimeoutError)):
+        return "status_network_error"
+    return "status_unknown_error"
 
 
 class CheryArrizo8ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Set up a vehicle using the owner's own signed read-only request."""
+    VERSION = 2
 
-    VERSION = 1
+    def __init__(self) -> None:
+        self._pending: LoginResult | None = None
 
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> CheryArrizo8OptionsFlow:
         return CheryArrizo8OptionsFlow()
 
-    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+    async def _login(self, user_input: dict) -> tuple[LoginResult | None, str | None]:
+        try:
+            result = await password_login(
+                async_get_clientsession(self.hass),
+                str(user_input[CONF_PHONE]).strip(), user_input[CONF_PASSWORD],
+            )
+            return result, None
+        except LoginError as err:
+            if err.step == "password_login_rejected":
+                return None, "invalid_auth"
+            if err.step in {"login_challenge_rejected", "challenge_format", "login_challenge_format"}:
+                return None, "challenge_failed"
+            if err.step in {"password_login_format", "input"}:
+                return None, "login_response"
+            if err.step.startswith("vehicle_SDK_token") or err.step == "sdk_token_format":
+                return None, "sdk_token_failed"
+            return None, "vehicle_list_failed"
+        except (KeyError, TypeError):
+            return None, "login_response"
+        except Exception:
+            return None, "cannot_connect"
+
+    async def _create(self, result: LoginResult, vin: str) -> FlowResult:
+        if vin not in {car.vin for car in result.vehicles}:
+            return self.async_show_form(step_id="vehicle", errors={"base": "invalid_vehicle"})
+        data = _entry_data(result, vin)
+        try:
+            await fetch_vehicle_status(async_get_clientsession(self.hass), data["capture"])
+        except Exception as err:
+            return self.async_show_form(step_id="vehicle", errors={"base": _status_error(err)},
+                                        data_schema=self._vehicle_schema(result))
+        await self.async_set_unique_id(_vehicle_id(vin))
+        self._abort_if_unique_id_configured()
+        name = next(car.name for car in result.vehicles if car.vin == vin)
+        return self.async_create_entry(title=name, data=data)
+
+    @staticmethod
+    def _vehicle_schema(result: LoginResult) -> vol.Schema:
+        return vol.Schema({vol.Required(CONF_VIN): selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=[selector.SelectOptionDict(value=car.vin, label=f"{car.name} · {car.vin[-4:]}")
+                         for car in result.vehicles],
+                mode=selector.SelectSelectorMode.DROPDOWN,
+            )
+        )})
+
+    async def async_step_user(self, user_input: dict | None = None) -> FlowResult:
         errors = {}
         if user_input is not None:
-            data, error = await _validate(self.hass, user_input)
+            result, error = await self._login(user_input)
             if error:
                 errors["base"] = error
             else:
-                await self.async_set_unique_id(_vehicle_id(data))
-                self._abort_if_unique_id_configured()
-                return self.async_create_entry(title="艾瑞泽8", data=data)
-        return self.async_show_form(step_id="user", data_schema=FORM_SCHEMA, errors=errors)
+                self._pending = result
+                if len(result.vehicles) == 1:
+                    return await self._create(result, result.vehicles[0].vin)
+                return await self.async_step_vehicle()
+        return self.async_show_form(step_id="user", data_schema=LOGIN_SCHEMA, errors=errors)
 
-    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+    async def async_step_vehicle(self, user_input: dict | None = None) -> FlowResult:
+        if self._pending is None:
+            return await self.async_step_user()
+        if user_input is not None:
+            return await self._create(self._pending, user_input[CONF_VIN])
+        return self.async_show_form(step_id="vehicle", data_schema=self._vehicle_schema(self._pending))
+
+    async def async_step_reconfigure(self, user_input: dict | None = None) -> FlowResult:
+        entry = self._get_reconfigure_entry()
+        vin = _configured_vin(entry)
         errors = {}
         if user_input is not None:
-            data, error = await _validate(self.hass, user_input, self._get_reconfigure_entry().data)
+            result, error = await self._login(user_input)
             if error:
                 errors["base"] = error
+            elif vin not in {car.vin for car in result.vehicles}:
+                errors["base"] = "invalid_vehicle"
             else:
-                await self.async_set_unique_id(_vehicle_id(data))
-                self._abort_if_unique_id_mismatch()
-                return self.async_update_reload_and_abort(self._get_reconfigure_entry(), data_updates=data)
-        return self.async_show_form(step_id="reconfigure", data_schema=FORM_SCHEMA, errors=errors)
+                data = _entry_data(result, vin)
+                try:
+                    await fetch_vehicle_status(async_get_clientsession(self.hass), data["capture"])
+                except Exception as err:
+                    errors["base"] = _status_error(err)
+                else:
+                    return self.async_update_reload_and_abort(entry, data_updates=data)
+        return self.async_show_form(step_id="reconfigure", data_schema=LOGIN_SCHEMA, errors=errors)
 
-    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> FlowResult:
+    async def async_step_reauth(self, entry_data: dict) -> FlowResult:
         return await self.async_step_reauth_confirm()
 
-    async def async_step_reauth_confirm(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+    async def async_step_reauth_confirm(self, user_input: dict | None = None) -> FlowResult:
+        entry = self._get_reauth_entry()
+        vin = _configured_vin(entry)
         errors = {}
         if user_input is not None:
-            data, error = await _validate(self.hass, user_input, self._get_reauth_entry().data)
+            result, error = await self._login(user_input)
             if error:
                 errors["base"] = error
+            elif vin not in {car.vin for car in result.vehicles}:
+                errors["base"] = "invalid_vehicle"
             else:
-                await self.async_set_unique_id(_vehicle_id(data))
-                self._abort_if_unique_id_mismatch()
-                return self.async_update_reload_and_abort(self._get_reauth_entry(), data_updates=data)
-        return self.async_show_form(step_id="reauth_confirm", data_schema=FORM_SCHEMA, errors=errors)
+                data = _entry_data(result, vin)
+                try:
+                    await fetch_vehicle_status(async_get_clientsession(self.hass), data["capture"])
+                except Exception as err:
+                    errors["base"] = _status_error(err)
+                else:
+                    return self.async_update_reload_and_abort(entry, data_updates=data)
+        return self.async_show_form(step_id="reauth_confirm", data_schema=LOGIN_SCHEMA, errors=errors)
 
 
 class CheryArrizo8OptionsFlow(OptionsFlow):
-    """Update the refresh credential or signed request independently."""
-
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+    async def async_step_init(self, user_input: dict | None = None) -> FlowResult:
         errors = {}
         if user_input is not None:
-            data, error = await _validate(self.hass, user_input, self.config_entry.data)
-            if error:
-                errors["base"] = error
-            elif _vehicle_id(data) != self.config_entry.unique_id:
-                errors["base"] = "different_vehicle"
-            else:
-                self.hass.config_entries.async_update_entry(self.config_entry, data=data)
-                await self.hass.config_entries.async_reload(self.config_entry.entry_id)
-                return self.async_create_entry(data={})
-        return self.async_show_form(step_id="init", data_schema=FORM_SCHEMA, errors=errors)
+            try:
+                result = await password_login(
+                    async_get_clientsession(self.hass),
+                    str(user_input[CONF_PHONE]).strip(), user_input[CONF_PASSWORD],
+                )
+                vin = _configured_vin(self.config_entry)
+                if vin not in {car.vin for car in result.vehicles}:
+                    errors["base"] = "invalid_vehicle"
+                else:
+                    data = _entry_data(result, vin)
+                    try:
+                        await fetch_vehicle_status(async_get_clientsession(self.hass), data["capture"])
+                    except Exception as err:
+                        errors["base"] = _status_error(err)
+                    else:
+                        self.hass.config_entries.async_update_entry(
+                            self.config_entry, data={**self.config_entry.data, **data}
+                        )
+                        await self.hass.config_entries.async_reload(self.config_entry.entry_id)
+                        return self.async_create_entry(data={})
+            except LoginError as err:
+                errors["base"] = (
+                    "invalid_auth" if err.step == "password_login_rejected"
+                    else "challenge_failed" if "challenge" in err.step
+                    else "sdk_token_failed" if "SDK_token" in err.step or "sdk_token" in err.step
+                    else "vehicle_list_failed" if "vehicle_list" in err.step
+                    else "login_response"
+                )
+            except Exception:
+                errors["base"] = "cannot_connect"
+        return self.async_show_form(step_id="init", data_schema=LOGIN_SCHEMA, errors=errors)

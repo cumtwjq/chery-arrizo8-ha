@@ -2,61 +2,88 @@
   "config": {
     "step": {
       "user": {
-        "title": "奇瑞汽车车况（实验版）",
-        "description": "首次填写完整车况请求；可同时填写 App 刷新凭证以启用自动续期。只有车况请求也能继续使用手动更新方式。",
+        "title": "奇瑞艾瑞泽8账号登录",
+        "description": "输入已获车辆授权的奇瑞账号。密码仅用于本次登录，不保存。",
         "data": {
-          "request_json": "完整已签名车况请求 JSON",
-          "app_refresh_token": "App 刷新凭证（可选，自动续期）"
+          "phone": "手机号",
+          "password": "密码"
+        }
+      },
+      "vehicle": {
+        "title": "选择车辆",
+        "data": {
+          "vin": "车辆"
         }
       },
       "reconfigure": {
-        "title": "更新车况请求或 App 凭证",
+        "title": "重新登录奇瑞账号",
         "data": {
-          "request_json": "新的完整车况请求 JSON（不变可留空）",
-          "app_refresh_token": "新的 App 刷新凭证（不变可留空）"
+          "phone": "手机号",
+          "password": "密码"
         }
       },
       "reauth_confirm": {
-        "description": "可只更新 App 刷新凭证；若签名请求被拒绝，请重新抓取完整车况请求。",
         "title": "登录凭证失效",
         "data": {
-          "request_json": "新的完整车况请求 JSON（不变可留空）",
-          "app_refresh_token": "新的 App 刷新凭证（不变可留空）"
+          "phone": "手机号",
+          "password": "密码"
         }
       }
     },
     "error": {
-      "invalid_capture": "请填写完整、有效的只读车况请求",
-      "missing_input": "请至少填写一项；首次添加必须填写车况请求",
-      "cannot_connect": "无法读取车况，请检查 HA 网络连接或稍后重试",
-      "invalid_auth": "车况请求被服务器拒绝，请检查账号与车辆是否对应或重新抓取",
-      "invalid_refresh": "App 刷新凭证被服务器拒绝，请重新登录取得新凭证"
+      "invalid_auth": "奇瑞登录接口拒绝了请求，请核对账号密码",
+      "cannot_connect": "无法连接奇瑞服务",
+      "invalid_vehicle": "此账号没有获授权的目标车辆",
+      "status_unavailable": "登录成功，但车况请求未通过验证",
+      "challenge_failed": "奇瑞加密挑战失败，账号尚未验证",
+      "login_response": "登录响应格式异常，账号密码未判定为错误",
+      "sdk_token_failed": "登录成功，但获取车辆令牌失败",
+      "vehicle_list_failed": "登录成功，但获取授权车辆失败",
+      "status_auth_rejected": "登录成功，但车况接口拒绝了车辆令牌",
+      "status_server_rejected": "登录成功，但车况接口拒绝了签名请求",
+      "status_signing_failed": "本机签名参数未能加载",
+      "status_format_error": "车况接口已响应，但数据格式无法解析",
+      "status_rate_limited": "车况接口限流（HTTP 429）",
+      "status_http_rejected": "车况接口拒绝请求（HTTP 4xx）",
+      "status_server_error": "车况服务器异常（HTTP 5xx）",
+      "status_network_error": "HA 连接车况服务器失败或超时",
+      "status_unknown_error": "车况校验发生未分类错误"
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "更新车况请求或 App 凭证",
-        "description": "仅填写要更新的项目。App 凭证可由本机账号密码工具取得；完整车况请求来自 mitm 抓包。",
+        "title": "重新登录奇瑞账号",
+        "description": "密码仅用于本次登录，不保存。",
         "data": {
-          "request_json": "新的完整车况请求 JSON（不变可留空）",
-          "app_refresh_token": "新的 App 刷新凭证（不变可留空）"
+          "phone": "手机号",
+          "password": "密码"
         }
       }
     },
     "error": {
-      "invalid_capture": "请填写完整、有效的只读车况请求",
-      "missing_input": "请至少填写一项",
-      "cannot_connect": "无法读取车况，请检查 HA 网络连接或稍后重试",
-      "different_vehicle": "这份请求不是当前车辆的车况请求",
-      "invalid_auth": "车况请求被服务器拒绝，请检查账号与车辆是否对应或重新抓取",
-      "invalid_refresh": "App 刷新凭证被服务器拒绝，请重新登录取得新凭证"
+      "invalid_auth": "奇瑞登录接口拒绝了请求，请核对账号密码",
+      "cannot_connect": "无法连接奇瑞服务",
+      "invalid_vehicle": "此账号没有获授权的目标车辆",
+      "challenge_failed": "奇瑞加密挑战失败，账号尚未验证",
+      "login_response": "登录响应格式异常，账号密码未判定为错误",
+      "sdk_token_failed": "登录成功，但获取车辆令牌失败",
+      "vehicle_list_failed": "登录成功，但获取授权车辆失败",
+      "status_auth_rejected": "登录成功，但车况接口拒绝了车辆令牌",
+      "status_server_rejected": "登录成功，但车况接口拒绝了签名请求",
+      "status_signing_failed": "本机签名参数未能加载",
+      "status_format_error": "车况接口已响应，但数据格式无法解析",
+      "status_rate_limited": "车况接口限流（HTTP 429）",
+      "status_http_rejected": "车况接口拒绝请求（HTTP 4xx）",
+      "status_server_error": "车况服务器异常（HTTP 5xx）",
+      "status_network_error": "HA 连接车况服务器失败或超时",
+      "status_unknown_error": "车况校验发生未分类错误"
     }
   },
   "issues": {
     "credential_expiring": {
-      "title": "奇瑞汽车登录凭证即将到期",
-      "description": "登录凭证将于 {expiry} 到期。请用电脑抓取工具导出新车况请求，并在集成设置中更新。"
+      "title": "奇瑞汽车访问令牌即将到期",
+      "description": "访问令牌将于 {expiry} 到期。请在此集成中重新登录。"
     }
   }
 }

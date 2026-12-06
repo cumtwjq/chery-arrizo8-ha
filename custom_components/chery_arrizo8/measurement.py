@@ -16,6 +16,10 @@ UNITS = {
     "rightRearTyrekPa": "kPa",
     "lAreaTemp": "°C",
     "rAreaTemp": "°C",
+    "lFrontTyreTemp": "°C",
+    "rFrontTyreTemp": "°C",
+    "lRearTyreTemp": "°C",
+    "rRearTyreTemp": "°C",
 }
 
 

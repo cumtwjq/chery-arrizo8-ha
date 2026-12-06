@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 from urllib.parse import urlparse
 
 from aiohttp import ClientSession
 
 from .credentials import token_expiry
+from .personal import signing_key
+from .signing import sign_capture
 from datetime import datetime, timezone
 
 
@@ -18,6 +21,26 @@ class CaptureError(ValueError):
 
 class CaptureAuthError(CaptureError):
     """The status server rejected the captured credential."""
+
+
+class CaptureRejectedError(CaptureError):
+    """The status server rejected a signed request at the business layer."""
+
+    def __init__(self, code: object, message: object) -> None:
+        self.code = str(code)[:16] if re.fullmatch(r"[A-Za-z0-9_-]{1,16}", str(code)) else "未知"
+        reason = str(message) if isinstance(message, str) else ""
+        reason = re.sub(r"[A-Za-z0-9_.-]{12,}", "[已隐藏]", reason)
+        reason = re.sub(r"1\d{10}", "[已隐藏]", reason)
+        self.reason = reason[:80] or "服务器未说明原因"
+        super().__init__("vehicle status request rejected")
+
+
+class CaptureFormatError(CaptureError):
+    """The status server replied, but its data could not be read."""
+
+
+class CaptureSigningError(CaptureError):
+    """The local signing configuration could not produce a request."""
 
 
 def parse_capture(raw: str) -> dict[str, Any]:
@@ -66,24 +89,16 @@ def parse_capture(raw: str) -> dict[str, Any]:
         raise CaptureError("invalid capture") from err
 
 
-def with_access_token(capture: dict[str, Any], token: str) -> dict[str, Any]:
-    """Keep the owner's signed request intact and replace only its access token."""
-    if not isinstance(token, str) or not token or any(c.isspace() for c in token):
-        raise CaptureAuthError("invalid vehicle access token")
-    headers = dict(capture["headers"])
-    key = next((key for key in headers if key.lower() == "access_token"), None)
-    if key is None:
-        raise CaptureError("missing access token header")
-    headers[key] = token
-    return {"url": capture["url"], "headers": headers, "body": capture["body"]}
-
-
 async def fetch_vehicle_status(session: ClientSession, capture: dict[str, Any]) -> dict[str, Any]:
-    """Fetch status with the known-good signed request; no control commands."""
+    """Fetch status with a fresh signature; no control commands."""
+    try:
+        request = sign_capture(capture, signing_key())
+    except (KeyError, TypeError, ValueError, OSError) as err:
+        raise CaptureSigningError("vehicle status signer unavailable") from err
     async with session.post(
-        capture["url"],
-        headers=capture["headers"],
-        data=capture["body"].encode("utf-8"),
+        request["url"],
+        headers=request["headers"],
+        data=request["body"].encode("utf-8"),
         timeout=20,
     ) as response:
         if response.status in (401, 403):
@@ -92,16 +107,18 @@ async def fetch_vehicle_status(session: ClientSession, capture: dict[str, Any]) 
         try:
             payload = await response.json(content_type=None)
         except (TypeError, ValueError) as err:
-            raise CaptureError("vehicle status has unexpected format") from err
+            raise CaptureFormatError("vehicle status response is not JSON") from err
+    if isinstance(payload, dict) and payload.get("resultCode") is not None and str(payload["resultCode"]) not in {"0", "200"}:
+        raise CaptureRejectedError(payload["resultCode"], payload.get("resultMessage"))
     if not isinstance(payload, dict) or not payload.get("data"):
         expiry = token_expiry(capture)
         if expiry is not None and expiry <= datetime.now(timezone.utc):
             raise CaptureAuthError("vehicle status credential expired")
-        raise CaptureError("vehicle status unavailable")
+        raise CaptureFormatError("vehicle status response has no data")
     try:
-        status = json.loads(payload["data"])
+        status = json.loads(payload["data"]) if isinstance(payload["data"], str) else payload["data"]
     except (TypeError, ValueError) as err:
-        raise CaptureError("vehicle status has unexpected format") from err
+        raise CaptureFormatError("vehicle status data is not JSON") from err
     if not isinstance(status, dict):
-        raise CaptureError("vehicle status has unexpected format")
+        raise CaptureFormatError("vehicle status data is not an object")
     return status

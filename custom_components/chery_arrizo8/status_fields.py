@@ -78,6 +78,9 @@ ACTIVE_FIELDS = frozenset({
     "backRightDoor", "trunkDoor", "hood", "doorLock",
     "frontLeftWindowState", "frontRightWindowState", "backLeftWindowState",
     "backRightWindowState", "sunroofState", "airState", "engineState",
+    "rFrontTyreTemp", "lFrontTyreTemp", "lRearTyreTemp", "rRearTyreTemp",
+    "lFrontTyreCall", "rFrontTyreCall", "lRearTyreCall", "rRearTyreCall",
+    "oilCall", "waterTempCall", "online",
 })
 
 # HA's device page sorts sensors by their displayed names. Keep these
@@ -108,6 +111,17 @@ DISPLAY_ORDER = {
     "rightRearTyrekPa": 26,
     "rAreaTemp": 98,
     "lAreaTemp": 99,
+    "online": 9,
+    "lFrontTyreTemp": 27,
+    "rFrontTyreTemp": 28,
+    "lRearTyreTemp": 29,
+    "rRearTyreTemp": 30,
+    "lFrontTyreCall": 31,
+    "rFrontTyreCall": 32,
+    "lRearTyreCall": 33,
+    "rRearTyreCall": 34,
+    "oilCall": 35,
+    "waterTempCall": 36,
 }
 
 

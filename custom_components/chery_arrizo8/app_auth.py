@@ -1,4 +1,4 @@
-"""Exchange an App refresh credential for a vehicle status access token."""
+"""Renew a Chery App credential and exchange it for a TSP token."""
 
 from __future__ import annotations
 
@@ -11,25 +11,23 @@ TSP_TOKEN_URL = (
     "/web/chery/car-service/v2/car-appsdk/getTspSdkToken"
 )
 APP_HEADERS = {
-    "agent": "ios",
-    "appversion": "3.8.1",
-    "appversioncode": "26083102",
-    "request-channel": "app",
+    "User-Agent": "okhttp/5.2.1",
+    "Accept-Language": "zh-CN",
 }
 
 
 class AppCredentialError(ValueError):
-    """The App rejected the refresh credential."""
+    """The Chery App rejected the refresh credential."""
 
 
 class AppTokenError(ValueError):
-    """The App did not return a usable vehicle token."""
+    """The Chery App did not return a usable vehicle token."""
 
 
-async def renew_vehicle_token(session: ClientSession, refresh_token: str) -> tuple[str, str]:
-    """Return the latest App refresh credential and vehicle SDK token."""
+async def renew_vehicle_token(session: ClientSession, refresh_token: str) -> tuple[str, str, str | None]:
+    """Return rotated App credential, vehicle token and refreshed VCK user ID."""
     if not isinstance(refresh_token, str) or not refresh_token or any(c.isspace() for c in refresh_token):
-        raise AppCredentialError("invalid App refresh credential")
+        raise AppCredentialError("invalid Chery App refresh credential")
 
     async with session.post(
         UAA_REFRESH_URL,
@@ -38,21 +36,21 @@ async def renew_vehicle_token(session: ClientSession, refresh_token: str) -> tup
         timeout=20,
     ) as response:
         if response.status in (401, 403):
-            raise AppCredentialError("App refresh credential rejected")
+            raise AppCredentialError("Chery App refresh credential rejected")
         response.raise_for_status()
         payload = await response.json(content_type=None)
 
     if not isinstance(payload, dict):
-        raise AppTokenError("unexpected App refresh response")
+        raise AppTokenError("unexpected Chery App refresh response")
     if payload.get("status") != 200:
-        raise AppCredentialError("App refresh credential rejected")
+        raise AppCredentialError("Chery App refresh credential rejected")
     data = payload.get("data")
     if not isinstance(data, dict):
-        raise AppTokenError("missing App token data")
+        raise AppTokenError("missing Chery App token data")
     access = data.get("access_token")
     rotated_refresh = data.get("refresh_token") or refresh_token
     if not isinstance(access, str) or not access or not isinstance(rotated_refresh, str):
-        raise AppTokenError("missing App token")
+        raise AppTokenError("missing Chery App token")
 
     async with session.post(
         TSP_TOKEN_URL,
@@ -62,7 +60,7 @@ async def renew_vehicle_token(session: ClientSession, refresh_token: str) -> tup
         timeout=20,
     ) as response:
         if response.status in (401, 403):
-            raise AppCredentialError("App token rejected by vehicle service")
+            raise AppCredentialError("Chery App token rejected by vehicle service")
         response.raise_for_status()
         payload = await response.json(content_type=None)
 
@@ -72,4 +70,7 @@ async def renew_vehicle_token(session: ClientSession, refresh_token: str) -> tup
     sdk_token = data.get("sdk_token") if isinstance(data, dict) else None
     if not isinstance(sdk_token, str) or sdk_token.count(".") != 2:
         raise AppTokenError("vehicle service did not return an SDK token")
-    return rotated_refresh, sdk_token
+    dtsp_user_id = data.get("dtspUserId")
+    if dtsp_user_id is not None:
+        dtsp_user_id = str(dtsp_user_id).strip() or None
+    return rotated_refresh, sdk_token, dtsp_user_id

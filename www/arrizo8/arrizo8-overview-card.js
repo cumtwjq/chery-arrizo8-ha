@@ -1,4 +1,31 @@
 /* Arrizo 8 owner dashboard v1. No network calls to Chery; reads HA state only. */
+// Fill these two values in your private HA copy only. Never publish the filled file.
+const AMAP_KEY = ""; // 高德开放平台：Web 端（JS API）Key
+const AMAP_SECURITY_CODE = ""; // 同一个 Key 对应的安全密钥 securityJsCode
+// Keep the map-type previews in this file so uploading only the JS cannot leave broken images.
+const STANDARD_THUMB_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="100%" height="100%"><rect width="64" height="64" fill="#f4f6f3"/><path d="M-4 16h72M-4 47h72M16-4v72M49-4v72" stroke="#fff" stroke-width="9"/><path d="M-4 16h72M16-4v72" stroke="#ffd86d" stroke-width="4"/><path d="M49-4v72M-4 47h72" stroke="#c8d9e4" stroke-width="2"/><path d="M34 15c-6.8 0-12 5.2-12 12 0 8.4 12 22 12 22s12-13.6 12-22c0-6.8-5.2-12-12-12Z" fill="#f45158" stroke="#fff" stroke-width="2"/><circle cx="34" cy="27" r="4.5" fill="#fff"/></svg>`;
+const SATELLITE_THUMB_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="100%" height="100%"><defs><filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".2" numOctaves="3" seed="8"/><feColorMatrix type="saturate" values=".3"/><feComponentTransfer><feFuncA type="linear" slope=".25"/></feComponentTransfer></filter><linearGradient id="ground" x2="1" y2="1"><stop stop-color="#385932"/><stop offset=".5" stop-color="#78895a"/><stop offset="1" stop-color="#3d5e3b"/></linearGradient></defs><rect width="64" height="64" fill="url(#ground)"/><path d="M0 5 18 0 29 12 17 24 0 18ZM32 0h32v21L47 29 27 14ZM0 27l16-4 15 18L9 60 0 55ZM36 32 64 22v42H18Z" fill="#526f40"/><path d="M-4 48 16 30 30 37 65 18M28-5 37 23 20 67" fill="none" stroke="#b5ae88" stroke-width="6"/><path d="M-4 48 16 30 30 37 65 18M28-5 37 23 20 67" fill="none" stroke="#ded9b2" stroke-width="2"/><path d="m1 9 11-4 8 9-10 6Zm43 30 13-6 8 9-9 13-13-4ZM0 53l12-5 8 8-6 9H0Z" fill="#929a66" opacity=".8"/><rect width="64" height="64" filter="url(#grain)" opacity=".6"/></svg>`;
+
+let amapLibraryPromise;
+const loadAmap = () => {
+  if (!AMAP_KEY || !AMAP_SECURITY_CODE) return Promise.reject(new Error("未填写高德 Key 和安全密钥"));
+  if (!amapLibraryPromise) {
+    window._AMapSecurityConfig = { securityJsCode: AMAP_SECURITY_CODE };
+    amapLibraryPromise = new Promise((resolve, reject) => {
+      if (window.AMapLoader) { resolve(window.AMapLoader); return; }
+      const script = document.createElement("script");
+      script.src = "https://webapi.amap.com/loader.js";
+      script.async = true;
+      script.onload = () => resolve(window.AMapLoader);
+      script.onerror = () => reject(new Error("高德 JS 地图加载失败"));
+      document.head.append(script);
+    }).then((loader) => {
+      if (!loader?.load) throw new Error("高德 JS 地图加载器不可用");
+      return loader.load({ key: AMAP_KEY, version: "2.0", plugins: ["AMap.Geocoder"] });
+    }).catch((error) => { amapLibraryPromise = null; throw error; });
+  }
+  return amapLibraryPromise;
+};
 const FIELD_LABELS = {
   reportTime: "车辆上报时间",
   fetchTime: "HA 上次成功读取时间",
@@ -44,6 +71,39 @@ const UNKNOWN = new Set(["unknown", "unavailable", "none", "null", ""]);
 const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (char) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 
+// The tracker exposes WGS-84 for HA maps; Amap's map uses GCJ-02 in China.
+// Outside China the coordinates remain unchanged.
+const amapPosition = (latitude, longitude) => {
+  if (latitude < 3.86 || latitude > 53.55 || longitude < 73.66 || longitude > 135.05) {
+    return [latitude, longitude];
+  }
+  const pi = Math.PI;
+  const x = longitude - 105;
+  const y = latitude - 35;
+  let latOffset = -100 + 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
+  latOffset += (20 * Math.sin(6 * x * pi) + 20 * Math.sin(2 * x * pi)) * 2 / 3;
+  latOffset += (20 * Math.sin(y * pi) + 40 * Math.sin(y / 3 * pi)) * 2 / 3;
+  latOffset += (160 * Math.sin(y / 12 * pi) + 320 * Math.sin(y * pi / 30)) * 2 / 3;
+  let lonOffset = 300 + x + 2 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
+  lonOffset += (20 * Math.sin(6 * x * pi) + 20 * Math.sin(2 * x * pi)) * 2 / 3;
+  lonOffset += (20 * Math.sin(x * pi) + 40 * Math.sin(x / 3 * pi)) * 2 / 3;
+  lonOffset += (150 * Math.sin(x / 12 * pi) + 300 * Math.sin(x / 30 * pi)) * 2 / 3;
+  const rad = latitude * pi / 180;
+  const magic = 1 - 0.006693421622965943 * Math.sin(rad) ** 2;
+  const root = Math.sqrt(magic);
+  const gcjLatitude = latitude + latOffset * 180 /
+    ((6378245 * (1 - 0.006693421622965943) / (magic * root)) * pi);
+  const gcjLongitude = longitude + lonOffset * 180 /
+    ((6378245 / root * Math.cos(rad)) * pi);
+  return [gcjLatitude, gcjLongitude];
+};
+const amapUrl = (latitude, longitude, zoom = 16) => {
+  const [mapLat, mapLon] = amapPosition(latitude, longitude);
+  const params = new URLSearchParams({ lng: mapLon.toFixed(6), lat: mapLat.toFixed(6),
+    name: "车辆位置", zoom: String(zoom), platform: "pc", src: "arrizo8-ha" });
+  return `https://www.amap.com/ssr/embed/place?${params}`;
+};
+
 class Arrizo8OverviewCard extends HTMLElement {
   constructor() {
     super();
@@ -51,16 +111,28 @@ class Arrizo8OverviewCard extends HTMLElement {
     this._config = {};
     this._resolved = {};
     this._locationDialog = null;
+    this._previousStates = null;
+    this._addressCache = null;
+    this._addressLookup = null;
   }
 
   setConfig(config) {
     this._config = { image_base: "/local/arrizo8", entities: {}, ...config };
     this._resolved = {};
+    this._previousStates = null;
+    this._addressCache = null;
     if (this._hass) this._render();
   }
 
   set hass(value) {
     this._hass = value;
+    if (!this._config || !value) return;
+    const states = [
+      ...Object.keys(FIELD_LABELS).map((key) => this._state(key)),
+      ...["lock_control", "find_car_control", "air_on_control", "air_off_control", "windows_close_control", "trunk_open_control", "sunroof_close_control"].map((key) => this._controlEntity(key)?.state),
+    ];
+    if (this._previousStates?.every((state, index) => state === states[index])) return;
+    this._previousStates = states;
     this._render();
   }
 
@@ -108,6 +180,38 @@ class Arrizo8OverviewCard extends HTMLElement {
     return entity ? this._hass.states[entity] : null;
   }
 
+  _controlEntity(key) {
+    const id = this._config.entities?.[key];
+    if (id) return this._hass.states[id] ? { id, state: this._hass.states[id] } : null;
+    const names = {
+      lock_control: ["switch.", "车锁（解锁为开）"],
+      find_car_control: ["button.", "寻车闪灯"],
+      air_on_control: ["button.", "开启空调 22°C（实验）"],
+      air_off_control: ["button.", "关闭空调（实验）"],
+      windows_close_control: ["button.", "全部车窗关闭（实验）"],
+      trunk_open_control: ["button.", "打开后备厢（实验）"],
+      sunroof_close_control: ["button.", "关闭天窗（实验）"],
+    };
+    const [domain, label] = names[key] || [];
+    if (!domain) return null;
+    const matches = Object.entries(this._hass.states).filter(([entityId, state]) =>
+      entityId.startsWith(domain) &&
+      (state.attributes.friendly_name || "").includes("艾瑞泽8") &&
+      (state.attributes.friendly_name || "").endsWith(label));
+    return matches.length === 1 ? { id: matches[0][0], state: matches[0][1] } : null;
+  }
+
+  async _runControl(key, label, service) {
+    const target = this._controlEntity(key);
+    if (!target || ["unavailable", "unknown"].includes(target.state.state)) return;
+    if (!window.confirm(`确定${label}？请先确认车辆周围安全。`)) return;
+    try {
+      await this._hass.callService(target.id.split(".")[0], service, { entity_id: target.id });
+    } catch (error) {
+      window.alert(`${label}未获确认，请在奇瑞 App 核对车辆状态。`);
+    }
+  }
+
   _value(key) {
     const value = this._state(key)?.state;
     return value && !UNKNOWN.has(String(value).toLowerCase()) ? value : null;
@@ -150,7 +254,10 @@ class Arrizo8OverviewCard extends HTMLElement {
   _date(key) {
     const value = this._value(key);
     if (!value) return "暂无";
-    if (/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(value) && !/[Z+]\d*$/.test(value)) {
+    // HA timestamp entities include a timezone offset; format them in the
+    // browser's local timezone, just as HA's entity display does.
+    if (/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d/.test(value) &&
+        !/(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(value)) {
       return value.slice(0, 16).replace("T", " ");
     }
     const date = new Date(value);
@@ -203,6 +310,9 @@ class Arrizo8OverviewCard extends HTMLElement {
     const sunroofState = this._status("sunroof");
     const sunroofImage = sunroofState === "开启" ? "1_T6.png" :
       sunroofState === "翘起" ? "1_T1.png" : null;
+    const location = this._state("location")?.attributes || {};
+    const previewUrl = Number.isFinite(location.latitude) && Number.isFinite(location.longitude)
+      ? amapUrl(location.latitude, location.longitude, 15) : null;
     this.shadowRoot.innerHTML = `
       <style>${Arrizo8OverviewCard.css}</style>
       <ha-card>
@@ -212,7 +322,7 @@ class Arrizo8OverviewCard extends HTMLElement {
             <div class="eyebrow">艾瑞泽8 <span>2022款 雅</span></div>
             <div class="topline">
               <div><div class="range">${this._reading("range")}<small> km</small></div></div>
-              <div class="lock ${lock === "已解锁" ? "unlocked" : ""}">${esc(lock)}</div>
+              <button class="lock ${lock === "已解锁" ? "unlocked" : ""}" id="lock-control" ${this._controlEntity("lock_control") ? "" : "disabled"} title="点击切换车锁">${esc(lock)}</button>
             </div>
             <div class="fuelrow"><span>油 ${this._reading("fuel", "%")}</span><div class="fuelbar"><i style="width:${fuelWidth}%"></i></div></div>
           </div>
@@ -243,10 +353,13 @@ class Arrizo8OverviewCard extends HTMLElement {
             <div class="glass-panel climate">
               <div class="panel-label"><span class="icon">✳</span> 智能空调</div>
               <div class="panel-main">${esc(air)} ${temp == null ? "" : `<span>· ${Math.round(temp)}°C</span>`}</div>
-              <div class="panel-sub">仅显示车况，暂不控制</div>
+              <div class="panel-sub">${this._controlEntity("air_on_control") && this._controlEntity("air_off_control") ? '<button class="text-control" id="air-control">切换空调（实验）</button>' : '仅显示车况'}</div>
             </div>
             <div class="glass-panel location" id="location-panel" role="button" tabindex="0" aria-label="打开车辆地图">
-              <div class="map-host" style="background-image:url('${imgBase}/backgrounds/map-preview.svg')" aria-hidden="true"></div>
+               <div class="map-host" style="background-image:url('${imgBase}/backgrounds/map-preview.svg')" aria-hidden="true">
+                 ${previewUrl ? `<iframe class="map-preview-frame" src="${esc(previewUrl)}" title="车辆位置和街道预览" loading="lazy" tabindex="-1" referrerpolicy="strict-origin-when-cross-origin"></iframe>` : ""}
+               </div>
+               ${previewUrl && AMAP_KEY && AMAP_SECURITY_CODE ? '<div class="location-address"><span>车辆位置</span><strong id="location-address">正在获取街道…</strong></div>' : ""}
               <span class="map-nav" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m21 3-8.2 18-2.2-7.6L3 11.2 21 3Z"/><path d="m10.6 13.4 4.3-4.3"/></svg></span>
             </div>
           </div>
@@ -271,14 +384,59 @@ class Arrizo8OverviewCard extends HTMLElement {
             <div><span>总行驶里程</span><strong>${this._reading("odometer", " km")}</strong></div>
             <div><span>平均油耗</span><strong>${this._reading("consumption", " L/100km")}</strong></div>
           </div>
+          <div class="control-row">
+            ${this._controlEntity("find_car_control") ? '<button id="find-car-control">寻车闪灯</button>' : ""}
+            ${this._controlEntity("windows_close_control") ? '<button id="windows-close-control">关闭车窗（实验）</button>' : ""}
+            ${this._controlEntity("sunroof_close_control") ? '<button id="sunroof-close-control">关闭天窗（实验）</button>' : ""}
+            ${this._controlEntity("trunk_open_control") ? '<button id="trunk-open-control">打开后备厢（实验）</button>' : ""}
+          </div>
           </div>
         </div>
       </ha-card>`;
     const panel = this.shadowRoot.getElementById("location-panel");
+    this.shadowRoot.getElementById("lock-control")?.addEventListener("click", () =>
+      this._runControl("lock_control", lock === "已解锁" ? "锁车" : "解锁", lock === "已解锁" ? "turn_off" : "turn_on"));
+    this.shadowRoot.getElementById("air-control")?.addEventListener("click", () =>
+      this._runControl(air === "开启" ? "air_off_control" : "air_on_control", air === "开启" ? "关闭空调" : "开启空调", "press"));
+    for (const [id, key, label] of [
+      ["find-car-control", "find_car_control", "寻车闪灯"],
+      ["windows-close-control", "windows_close_control", "关闭全部车窗"],
+      ["sunroof-close-control", "sunroof_close_control", "关闭天窗"],
+      ["trunk-open-control", "trunk_open_control", "打开后备厢"],
+    ]) this.shadowRoot.getElementById(id)?.addEventListener("click", () => this._runControl(key, label, "press"));
     panel?.addEventListener("click", () => this._openLocationInfo());
     panel?.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") { event.preventDefault(); this._openLocationInfo(); }
     });
+    if (previewUrl && AMAP_KEY && AMAP_SECURITY_CODE) {
+      this._updateLocationAddress(location.latitude, location.longitude);
+    }
+  }
+
+  _updateLocationAddress(latitude, longitude) {
+    const positionKey = `${latitude.toFixed(6)},${longitude.toFixed(6)}`;
+    const show = (address) => {
+      const attrs = this._state("location")?.attributes || {};
+      if (`${Number(attrs.latitude).toFixed(6)},${Number(attrs.longitude).toFixed(6)}` !== positionKey) return;
+      const label = this.shadowRoot.getElementById("location-address");
+      if (label) { label.textContent = address; label.title = address; }
+    };
+    if (this._addressCache?.key === positionKey) { show(this._addressCache.address); return; }
+    if (this._addressLookup?.key === positionKey) { this._addressLookup.promise.then(show); return; }
+    const promise = loadAmap().then((AMap) => new Promise((resolve) => {
+      const [mapLat, mapLon] = amapPosition(latitude, longitude);
+      const geocoder = new AMap.Geocoder({ radius: 1000 });
+      geocoder.getAddress([mapLon, mapLat], (status, result) => {
+        if (status !== "complete" || result?.info !== "OK") { resolve("位置街道暂不可用"); return; }
+        const place = result.regeocode || {};
+        const street = place.addressComponent?.streetNumber?.street;
+        const number = place.addressComponent?.streetNumber?.number;
+        const address = street ? `${street}${number || ""}` : place.formattedAddress;
+        resolve(address || "位置街道暂不可用");
+      });
+    })).catch(() => "位置街道暂不可用");
+    this._addressLookup = { key: positionKey, promise };
+    promise.then((address) => { this._addressCache = { key: positionKey, address }; show(address); });
   }
 
   _openLocationInfo() {
@@ -319,34 +477,179 @@ class Arrizo8OverviewCard extends HTMLElement {
       mapHost.textContent = "车辆位置实体目前没有有效经纬度，请先在 HA 地图中确认车辆定位。";
       return;
     }
-    // Give the embedded map an explicit bounding box. This avoids the HA map
-    // component's fallback city and the context loop seen in a nested dialog.
-    const halfLat = 0.0035;
-    const halfLon = 0.006 / Math.max(Math.cos(latitude * Math.PI / 180), 0.25);
-    const bbox = [longitude - halfLon, latitude - halfLat,
-      longitude + halfLon, latitude + halfLat].map((n) => n.toFixed(6)).join(",");
-    const params = new URLSearchParams({ bbox, layer: "mapnik",
-      marker: `${latitude.toFixed(6)},${longitude.toFixed(6)}` });
-    const mapUrl = `https://www.openstreetmap.org/export/embed.html?${params}`;
+    const [mapLat, mapLon] = amapPosition(latitude, longitude);
+    const navigation = document.createElement("a");
+    const navigationUrl = new URL("https://uri.amap.com/navigation");
+    navigationUrl.searchParams.set("to", `${mapLon},${mapLat},车辆位置`);
+    navigationUrl.searchParams.set("mode", "car");
+    navigationUrl.searchParams.set("src", "arrizo8-ha");
+    const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (isIOS) {
+      const appUrl = new URL("iosamap://path");
+      appUrl.searchParams.set("sourceApplication", "Arrizo8HA");
+      appUrl.searchParams.set("dlat", String(mapLat));
+      appUrl.searchParams.set("dlon", String(mapLon));
+      appUrl.searchParams.set("dname", "车辆位置");
+      appUrl.searchParams.set("dev", "0");
+      appUrl.searchParams.set("t", "0");
+      navigation.href = appUrl.toString();
+    } else {
+      navigationUrl.searchParams.set("callnative", /Android|Mobile/i.test(navigator.userAgent) ? "1" : "0");
+      navigation.href = navigationUrl.toString();
+      navigation.target = "_blank";
+      navigation.rel = "noopener noreferrer";
+    }
+    navigation.textContent = "导航";
+    navigation.title = "在高德地图规划前往车辆位置的路线";
+    navigation.style.cssText = "margin-left:auto;margin-right:10px;border-radius:8px;padding:7px 13px;background:#e7f5fa;color:#176985;text-decoration:none;font:500 15px -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif";
+    header.insertBefore(navigation, close);
+    if (AMAP_KEY && AMAP_SECURITY_CODE) {
+      this._openJsLocationMap(dialog, mapHost, latitude, longitude);
+      return;
+    }
+    this._openEmbeddedLocationMap(mapHost, latitude, longitude);
+  }
+
+  _openEmbeddedLocationMap(mapHost, latitude, longitude) {
+    let zoom = 16;
     const makeFrame = () => {
       const frame = document.createElement("iframe");
       frame.title = "车辆位置地图";
-      frame.referrerPolicy = "no-referrer";
+      frame.referrerPolicy = "strict-origin-when-cross-origin";
       frame.style.cssText = "display:block;width:100%;height:100%;border:0";
-      frame.src = mapUrl;
+      frame.src = amapUrl(latitude, longitude, zoom);
       return frame;
     };
+    const controls = document.createElement("div");
+    controls.style.cssText = "position:absolute;right:8px;top:10px;z-index:1;display:grid;gap:5px";
+    const zoomButton = (label, change) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.setAttribute("aria-label", change > 0 ? "放大地图" : "缩小地图");
+      button.style.cssText = "width:36px;height:36px;border:0;border-radius:8px;background:#fff;color:#14202a;box-shadow:0 2px 9px #0003;font:24px/1 sans-serif;cursor:pointer";
+      button.addEventListener("click", () => {
+        const next = Math.max(3, Math.min(18, zoom + change));
+        if (next === zoom) return;
+        zoom = next;
+        mapHost.querySelector("iframe")?.replaceWith(makeFrame());
+      });
+      return button;
+    };
+    controls.append(zoomButton("+", 1), zoomButton("−", -1));
     const returnButton = document.createElement("button");
     returnButton.type = "button";
     returnButton.innerHTML = '<svg viewBox="0 0 24 24" width="23" height="23" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/></svg>';
     returnButton.setAttribute("aria-label", "返回车辆位置");
     returnButton.title = "返回车辆位置";
-    returnButton.style.cssText = "position:absolute;right:7px;top:78px;z-index:1;display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:50%;padding:0;background:#b6ddeb;color:#14202a;box-shadow:0 2px 9px #0002;cursor:pointer";
+    returnButton.style.cssText = "position:absolute;right:8px;top:92px;z-index:1;display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:50%;padding:0;background:#b6ddeb;color:#14202a;box-shadow:0 2px 9px #0002;cursor:pointer";
     returnButton.addEventListener("click", () => {
+      zoom = 16;
       const currentFrame = mapHost.querySelector("iframe");
       currentFrame?.replaceWith(makeFrame());
     });
-    mapHost.replaceChildren(makeFrame(), returnButton);
+    mapHost.replaceChildren(makeFrame(), controls, returnButton);
+  }
+
+  async _openJsLocationMap(dialog, mapHost, latitude, longitude) {
+    try {
+      const AMap = await loadAmap();
+      if (!dialog.open) return;
+      const [mapLat, mapLon] = amapPosition(latitude, longitude);
+      const vehicle = [mapLon, mapLat];
+      const surface = document.createElement("div");
+      surface.style.cssText = "position:absolute;inset:0";
+      const controls = document.createElement("div");
+      controls.style.cssText = "position:absolute;right:8px;top:10px;z-index:2;display:grid;gap:5px";
+      mapHost.replaceChildren(surface, controls);
+      let map;
+      let viewMode = "2D";
+      let satellite = false;
+      const mapLayers = (mode) => {
+        const layers = satellite
+          ? [new AMap.TileLayer.Satellite(), new AMap.TileLayer.RoadNet()]
+          : [AMap.createDefaultLayer()];
+        if (mode === "3D") layers.push(new AMap.Buildings({ zooms: [17, 20], heightFactor: 2 }));
+        return layers;
+      };
+      const createMap = (mode, center = vehicle, zoom = 16) => {
+        map?.destroy();
+        surface.replaceChildren();
+        map = new AMap.Map(surface, {
+          center, zoom: mode === "3D" ? Math.max(17, zoom) : zoom,
+          zooms: [3, 18],
+          viewMode: mode, pitch: mode === "3D" ? 60 : 0,
+          layers: mapLayers(mode), showBuildingBlock: false,
+          scrollWheel: true, resizeEnable: true,
+        });
+        map.add(new AMap.Marker({ position: vehicle, title: "车辆位置" }));
+      };
+      const mapTypeButton = document.createElement("button");
+      mapTypeButton.type = "button";
+      mapTypeButton.style.cssText = "position:absolute;right:10px;bottom:10px;z-index:2;display:grid;gap:3px;justify-items:center;border:0;padding:0;background:transparent;color:#fff;text-shadow:0 1px 3px #0009;font:500 12px -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;cursor:pointer";
+      const mapTypeImage = document.createElement("span");
+      mapTypeImage.style.cssText = "display:block;width:58px;height:58px;overflow:hidden;border:2px solid #fff;border-radius:9px;box-shadow:0 2px 9px #0005";
+      mapTypeImage.setAttribute("aria-hidden", "true");
+      const mapTypeLabel = document.createElement("span");
+      mapTypeButton.append(mapTypeImage, mapTypeLabel);
+      const updateMapTypeButton = () => {
+        const nextType = satellite ? "标准地图" : "卫星地图";
+        mapTypeButton.title = `切换到${nextType}`;
+        mapTypeButton.setAttribute("aria-label", mapTypeButton.title);
+        mapTypeLabel.textContent = nextType;
+        mapTypeImage.innerHTML = satellite ? STANDARD_THUMB_SVG : SATELLITE_THUMB_SVG;
+      };
+      mapTypeButton.addEventListener("click", () => {
+        satellite = !satellite;
+        map.setLayers(mapLayers(viewMode));
+        updateMapTypeButton();
+      });
+      updateMapTypeButton();
+      mapHost.append(mapTypeButton);
+      const button = (label, title, action) => {
+        const element = document.createElement("button");
+        element.type = "button";
+        element.textContent = label;
+        element.title = title;
+        element.setAttribute("aria-label", title);
+        element.style.cssText = "min-width:36px;height:36px;border:0;border-radius:8px;padding:0 8px;background:#fff;color:#14202a;box-shadow:0 2px 9px #0003;font:500 16px sans-serif;cursor:pointer";
+        element.addEventListener("click", action);
+        return element;
+      };
+      const modeButton = button("3D", "切换到 3D 地图", () => {
+        const center = map.getCenter();
+        const nextCenter = [center.lng, center.lat];
+        const zoom = map.getZoom();
+        const nextMode = viewMode === "2D" ? "3D" : "2D";
+        try {
+          createMap(nextMode, nextCenter, zoom);
+          viewMode = nextMode;
+          modeButton.textContent = nextMode === "2D" ? "3D" : "2D";
+          modeButton.title = `切换到 ${modeButton.textContent} 地图`;
+          modeButton.setAttribute("aria-label", modeButton.title);
+        } catch (_) {
+          createMap("2D", nextCenter, zoom);
+          viewMode = "2D";
+          modeButton.textContent = "3D";
+          modeButton.title = "当前设备无法显示 3D 地图";
+        }
+      });
+      controls.append(
+        button("+", "放大地图", () => map.zoomIn()),
+        button("−", "缩小地图", () => map.zoomOut()),
+        button("⌖", "返回车辆位置", () => map.setZoomAndCenter(16, vehicle)),
+        modeButton,
+      );
+      createMap("2D");
+      dialog.addEventListener("close", () => map?.destroy(), { once: true });
+    } catch (_) {
+      if (!dialog.open) return;
+      this._openEmbeddedLocationMap(mapHost, latitude, longitude);
+      const note = document.createElement("div");
+      note.textContent = "高德 JS 地图不可用，请检查 Key 和安全密钥。当前使用简化地图。";
+      note.style.cssText = "position:absolute;left:10px;bottom:10px;z-index:2;padding:7px 10px;border-radius:8px;background:#fff;color:#333;font:12px sans-serif";
+      mapHost.append(note);
+    }
   }
 }
 
@@ -360,7 +663,8 @@ Arrizo8OverviewCard.css = `
   .topline { display:flex; justify-content:space-between; align-items:flex-start; margin-top:20px; gap:16px; }
   .range { font-size:66px; line-height:1.1; letter-spacing:-1.5px; font-weight:400; font-variant-numeric:tabular-nums; }
   .range small { margin-left:4px; font-size:19px; letter-spacing:0; font-weight:400; }
-  .lock { margin-top:6px; flex:none; background:rgba(255,255,255,.65); padding:7px 14px; border-radius:999px; font-size:14px; font-weight:400; }
+  .lock { margin-top:6px; flex:none; border:0; background:rgba(255,255,255,.65); padding:7px 14px; border-radius:999px; font-size:14px; font-weight:400; cursor:pointer; }
+  .lock:disabled { cursor:default; opacity:1; }
   .lock.unlocked { color:#b34149; }
   .fuelrow { margin-top:16px; display:flex; gap:14px; align-items:center; font-size:17px; }
   .fuelbar { width:116px; height:7px; background:rgba(49,75,111,.13); border-radius:99px; overflow:hidden; }
@@ -388,9 +692,18 @@ Arrizo8OverviewCard.css = `
   .panel-main { font-size:22px; margin-top:14px; font-weight:400; }
   .panel-main span { font-size:17px; }
   .panel-sub { margin-top:6px; font-size:12px; color:#777; }
+  .text-control { border:0; padding:0; background:none; color:#176e94; font:inherit; cursor:pointer; }
+  .control-row { display:flex; flex-wrap:wrap; gap:7px; margin-top:9px; }
+  .control-row button { border:1px solid rgba(74,119,145,.17); border-radius:10px; padding:7px 10px; background:rgba(255,255,255,.78); color:#203947; font-size:12px; line-height:1.25; font-family:inherit; cursor:pointer; }
+  .control-row button:hover,.text-control:hover,.lock:not(:disabled):hover { background:#e7f5fa; }
   .location { position:relative; cursor:pointer; padding:0 !important; }
   .location:focus-visible { outline:2px solid #3ba9d5; }
-  .map-host { position:absolute; inset:0; background-color:#f5f6f5; background-position:center; background-size:cover; pointer-events:none; }
+   .map-host { position:absolute; inset:0; background-color:#f5f6f5; background-position:center; background-size:cover; pointer-events:none; }
+   .map-preview-frame { display:block; width:100%; height:100%; border:0; pointer-events:none; }
+   .location-address { position:absolute;z-index:1;top:0;left:0;right:0;height:61px;box-sizing:border-box;padding:10px 58px 8px 13px;border-radius:14px 14px 0 0;background:rgba(255,255,255,.94);box-shadow:0 2px 10px #0001;color:#242424;pointer-events:none; }
+   .location-address span,.location-address strong { display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+   .location-address span { font-size:12px;font-weight:600;line-height:1.2; }
+   .location-address strong { margin-top:5px;font-size:12px;font-weight:400;line-height:1.3; }
   .map-nav { position:absolute; z-index:1; top:13px; right:13px; width:40px; height:40px; border-radius:50%; display:grid; place-items:center; color:#222; background:rgba(255,255,255,.88); box-shadow:0 2px 12px #0001; pointer-events:none; }
   .map-nav svg { width:24px; height:24px; }
   .timestamps { display:flex; justify-content:center; gap:14px; flex-wrap:wrap; margin:23px 0; font-size:12px; color:#777; }
