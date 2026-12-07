@@ -129,7 +129,7 @@ class Arrizo8OverviewCard extends HTMLElement {
     if (!this._config || !value) return;
     const states = [
       ...Object.keys(FIELD_LABELS).map((key) => this._state(key)),
-      ...["lock_control", "find_car_control", "climate_control", "windows_close_control", "trunk_open_control", "sunroof_close_control"].map((key) => this._controlEntity(key)?.state),
+      ...["lock_control", "window_control", "find_car_control", "climate_control", "windows_close_control", "trunk_open_control", "sunroof_close_control", "engine_start_control"].map((key) => this._controlEntity(key)?.state),
     ];
     if (this._previousStates?.every((state, index) => state === states[index])) return;
     this._previousStates = states;
@@ -185,11 +185,13 @@ class Arrizo8OverviewCard extends HTMLElement {
     if (id) return this._hass.states[id] ? { id, state: this._hass.states[id] } : null;
     const names = {
       lock_control: ["switch.", "车锁（解锁为开）"],
+      window_control: ["switch.", "全部车窗（任一开启为开）"],
       find_car_control: ["button.", "寻车闪灯"],
       climate_control: ["climate.", "智能空调（实验）"],
       windows_close_control: ["button.", "全部车窗关闭（实验）"],
       trunk_open_control: ["button.", "打开后备厢（实验）"],
       sunroof_close_control: ["button.", "关闭天窗（实验）"],
+      engine_start_control: ["button.", "远程启动发动机（实验）"],
     };
     const [domain, label] = names[key] || [];
     if (!domain) return null;
@@ -321,7 +323,7 @@ class Arrizo8OverviewCard extends HTMLElement {
             <div class="eyebrow">艾瑞泽8 <span>2022款 雅</span></div>
             <div class="topline">
               <div><div class="range">${this._reading("range")}<small> km</small></div></div>
-              <button class="lock ${lock === "已解锁" ? "unlocked" : ""}" id="lock-control" ${this._controlEntity("lock_control") ? "" : "disabled"} title="点击切换车锁">${esc(lock)}</button>
+              <button class="lock ${lock === "已解锁" ? "unlocked" : ""}" id="lock-control" ${this._controlEntity("lock_control") && ["已锁", "已解锁"].includes(lock) ? "" : "disabled"} title="点击切换车锁">${esc(lock)}</button>
             </div>
             <div class="fuelrow"><span>油 ${this._reading("fuel", "%")}</span><div class="fuelbar"><i style="width:${fuelWidth}%"></i></div></div>
           </div>
@@ -372,7 +374,7 @@ class Arrizo8OverviewCard extends HTMLElement {
             <div class="section-heading">车辆状态</div>
             <div class="status-grid">
               <div><span>车门</span><strong>${esc(this._summary(DOORS.slice(0, 4)))}</strong></div>
-              <div><span>车窗</span><strong>${esc(this._summary(WINDOWS))}</strong></div>
+              <div class="${this._controlEntity("window_control") && this._summary(WINDOWS) !== "状态未知" ? "window-action" : ""}" id="windows-status" ${this._controlEntity("window_control") && this._summary(WINDOWS) !== "状态未知" ? 'role="button" tabindex="0" aria-label="切换全部车窗"' : ""}><span>车窗</span><strong>${esc(this._summary(WINDOWS))}</strong></div>
               <div><span>天窗</span><strong>${esc(this._status("sunroof"))}</strong></div>
               <div><span>后备厢</span><strong>${esc(this._status("trunk"))}</strong></div>
               <div><span>前车盖</span><strong>${esc(this._status("hood"))}</strong></div>
@@ -385,9 +387,10 @@ class Arrizo8OverviewCard extends HTMLElement {
           </div>
           <div class="control-row">
             ${this._controlEntity("find_car_control") ? '<button id="find-car-control">寻车闪灯</button>' : ""}
-            ${this._controlEntity("windows_close_control") ? '<button id="windows-close-control">关闭车窗（实验）</button>' : ""}
+            ${!this._controlEntity("window_control") && this._controlEntity("windows_close_control") ? '<button id="windows-close-control">关闭车窗（实验）</button>' : ""}
             ${this._controlEntity("sunroof_close_control") ? '<button id="sunroof-close-control">关闭天窗（实验）</button>' : ""}
             ${this._controlEntity("trunk_open_control") ? '<button id="trunk-open-control">打开后备厢（实验）</button>' : ""}
+            ${this._controlEntity("engine_start_control") ? '<button id="engine-start-control">远程启动（实验）</button>' : ""}
           </div>
           </div>
         </div>
@@ -395,6 +398,17 @@ class Arrizo8OverviewCard extends HTMLElement {
     const panel = this.shadowRoot.getElementById("location-panel");
     this.shadowRoot.getElementById("lock-control")?.addEventListener("click", () =>
       this._runControl("lock_control", lock === "已解锁" ? "锁车" : "解锁", lock === "已解锁" ? "turn_off" : "turn_on"));
+    const windowsStatus = this.shadowRoot.getElementById("windows-status");
+    const toggleWindows = () => {
+      const closed = this._summary(WINDOWS) === "已关";
+      this._runControl("window_control", closed ? "打开全部车窗" : "关闭全部车窗", closed ? "turn_on" : "turn_off");
+    };
+    if (windowsStatus?.classList.contains("window-action")) {
+      windowsStatus.addEventListener("click", toggleWindows);
+      windowsStatus.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleWindows(); }
+      });
+    }
     const climatePanel = this.shadowRoot.getElementById("climate-panel");
     const openClimate = () => {
       const target = this._controlEntity("climate_control");
@@ -411,6 +425,7 @@ class Arrizo8OverviewCard extends HTMLElement {
       ["windows-close-control", "windows_close_control", "关闭全部车窗"],
       ["sunroof-close-control", "sunroof_close_control", "关闭天窗"],
       ["trunk-open-control", "trunk_open_control", "打开后备厢"],
+      ["engine-start-control", "engine_start_control", "远程启动发动机"],
     ]) this.shadowRoot.getElementById(id)?.addEventListener("click", () => this._runControl(key, label, "press"));
     panel?.addEventListener("click", () => this._openLocationInfo());
     panel?.addEventListener("keydown", (event) => {
@@ -723,6 +738,9 @@ Arrizo8OverviewCard.css = `
   .status-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); }
   .status-grid > * { text-align:center; border-right:1px solid rgba(102,123,150,.18); }
   .status-grid > *:last-child { border-right:none; }
+  .status-grid .window-action { cursor:pointer; border-radius:8px; }
+  .status-grid .window-action:hover { background:rgba(255,255,255,.56); }
+  .status-grid .window-action:focus-visible { outline:2px solid #3ba9d5; }
   .status-grid span,.status-grid strong { display:block; }
   .status-grid span { font-size:15px; color:#252525; }
   .status-grid strong { font-size:14px; font-weight:400; color:#777; margin-top:11px; min-height:20px; }

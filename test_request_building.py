@@ -26,6 +26,7 @@ def load(name):
 const = load("const")
 personal = load("personal")
 signing = load("signing")
+window_state = load("window_state")
 
 
 class RequestBuildingTests(unittest.TestCase):
@@ -42,9 +43,12 @@ class RequestBuildingTests(unittest.TestCase):
         self.assertEqual(requests[personal.CONF_USER_ID], "user-from-login")
         self.assertEqual(set(requests[const.CONF_CONTROLS]), {
             "find_car", "unlock", "lock", "windows_open", "windows_vent",
-            "windows_close", "trunk_open", "trunk_close", "sunroof_open",
+            "windows_close", "trunk_open", "engine_start", "sunroof_open",
             "sunroof_close", "sunroof_tilt", "air_on", "air_off",
         })
+        engine = json.loads(json.loads(requests[const.CONF_CONTROLS]["engine_start"]["body"])["data"])
+        self.assertEqual((engine["engineState"], engine["engineTime"]), ("1", 15))
+        self.assertNotIn("trunk_close", requests[const.CONF_CONTROLS])
         for request in (requests[const.CONF_CAPTURE], *requests[const.CONF_CONTROLS].values()):
             inner = json.loads(json.loads(request["body"])["data"])
             self.assertEqual(inner["vin"], vin)
@@ -82,6 +86,12 @@ class RequestBuildingTests(unittest.TestCase):
         self.assertEqual(inner["airState"], 1)
         self.assertNotEqual(signing.sign_capture(base, personal.signing_key())["body"],
                             signing.sign_capture(adjusted, personal.signing_key())["body"])
+
+    def test_window_switch_uses_all_four_reported_codes(self):
+        closed = {key: "2" for key in window_state.WINDOW_KEYS}
+        self.assertFalse(window_state.any_window_open(closed))
+        self.assertTrue(window_state.any_window_open({**closed, "backRightWindowState": "1"}))
+        self.assertIsNone(window_state.any_window_open({**closed, "backRightWindowState": None}))
 
 
 if __name__ == "__main__":

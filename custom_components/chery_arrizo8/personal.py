@@ -82,8 +82,8 @@ def requests_for_token(token: str, source: dict[str, Any] | None = None) -> dict
         "windows_close": _request(CONTROL_PREFIX + "windowState", token, user_id, vin, windowState="0"),
         "trunk_open": _request(CONTROL_PREFIX + "liftgateOperateState", token, user_id, vin,
                                liftgateOperateState="1"),
-        "trunk_close": _request(CONTROL_PREFIX + "liftgateOperateState", token, user_id, vin,
-                                liftgateOperateState="0"),
+        "engine_start": _request(CONTROL_PREFIX + "engineState", token, user_id, vin,
+                                 engineState="1", engineTime=15),
     }
     roof_type = source.get(CONF_SUNROOF_TYPE)
     if isinstance(roof_type, str) and roof_type.isdigit() and int(roof_type) > 0:

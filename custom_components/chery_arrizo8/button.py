@@ -26,7 +26,7 @@ NAMES = {
     "windows_vent": "全部车窗通风（实验）",
     "windows_close": "全部车窗关闭（实验）",
     "trunk_open": "打开后备厢（实验）",
-    "trunk_close": "关闭后备厢（实验）",
+    "engine_start": "远程启动发动机（实验）",
     "sunroof_open": "打开天窗（实验）",
     "sunroof_close": "关闭天窗（实验）",
     "sunroof_tilt": "翘起天窗（实验）",
@@ -37,7 +37,7 @@ ICONS = {
     "windows_vent": "mdi:car-door",
     "windows_close": "mdi:car-door-lock",
     "trunk_open": "mdi:car-back",
-    "trunk_close": "mdi:car-back",
+    "engine_start": "mdi:engine",
     "sunroof_open": "mdi:car-convertible",
     "sunroof_close": "mdi:car-convertible",
     "sunroof_tilt": "mdi:car-convertible",
@@ -88,6 +88,17 @@ class CheryControlButton(ButtonEntity):
         if not self.available:
             raise HomeAssistantError("控制凭证已失效，请在集成配置中重新登录")
         now = datetime.now(timezone.utc)
+        if self.kind == "engine_start":
+            coordinator = self.hass.data[DOMAIN][self.entry.entry_id]
+            try:
+                await coordinator.async_request_refresh()
+            except Exception as err:
+                raise HomeAssistantError("无法确认车辆当前状态，未发送启动命令") from err
+            from .measurement import numeric_value
+            if (not coordinator.last_update_success
+                    or str(coordinator.data.get("engineState")) != "0"
+                    or numeric_value(coordinator.data.get("speedCar")) != 0):
+                raise HomeAssistantError("车辆未确认熄火或静止，未发送启动命令")
         if self._last_press and now - self._last_press < timedelta(seconds=60):
             raise HomeAssistantError("请至少等待 60 秒再操作车辆")
         # Set before network I/O so a timeout cannot cause an immediate duplicate command.

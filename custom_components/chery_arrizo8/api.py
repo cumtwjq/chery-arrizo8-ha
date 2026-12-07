@@ -108,6 +108,10 @@ async def fetch_vehicle_status(session: ClientSession, capture: dict[str, Any]) 
             payload = await response.json(content_type=None)
         except (TypeError, ValueError) as err:
             raise CaptureFormatError("vehicle status response is not JSON") from err
+    if isinstance(payload, dict) and str(payload.get("resultCode")) == "999":
+        # The VCK API uses 999 for a rejected token or dtspUserId. Renewal
+        # refreshes both values before the coordinator retries once.
+        raise CaptureAuthError("vehicle status credential or identity rejected")
     if isinstance(payload, dict) and payload.get("resultCode") is not None and str(payload["resultCode"]) not in {"0", "200"}:
         raise CaptureRejectedError(payload["resultCode"], payload.get("resultMessage"))
     if not isinstance(payload, dict) or not payload.get("data"):
