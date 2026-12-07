@@ -18,10 +18,11 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .api import CaptureAuthError, CaptureError, fetch_vehicle_status
 from .app_auth import AppCredentialError, AppTokenError, renew_vehicle_token
-from .const import CONF_CAPTURE, DOMAIN, POLL_MINUTES
+from .const import CONF_CAPTURE, CONF_CONTROLS, DOMAIN, POLL_MINUTES
 from .credentials import WARNING_BEFORE_EXPIRY, token_expiry
 from .personal import (
-    CONF_APP_LAST_REFRESH, CONF_APP_REFRESH_TOKEN, requests_for_token, token_from_entry,
+    CONF_AIR_TYPE, CONF_APP_LAST_REFRESH, CONF_APP_REFRESH_TOKEN,
+    requests_for_token, token_from_entry,
 )
 
 PLATFORMS = ["sensor", "device_tracker", "button", "switch", "climate"]
@@ -112,6 +113,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         update_interval=normal_interval,
     )
     await coordinator.async_config_entry_first_refresh()
+    # Migrate entries created when the vehicle list reported airType=0/empty.
+    # Only offer HVAC when the read-only vehicle status actually has airState.
+    if "airState" in coordinator.data and not {"air_on", "air_off"}.issubset(
+        entry.data.get(CONF_CONTROLS, {})
+    ):
+        air_data = requests_for_token(token_from_entry(dict(entry.data)), {
+            **entry.data, CONF_AIR_TYPE: "1",
+        })
+        hass.config_entries.async_update_entry(entry, data={**entry.data, **air_data})
     if entry.data.get(CONF_APP_REFRESH_TOKEN):
         ir.async_delete_issue(hass, DOMAIN, f"credential_expiring_{entry.entry_id}")
     else:

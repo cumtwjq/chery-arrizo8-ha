@@ -136,7 +136,11 @@ async def password_login(session: ClientSession, phone: str, password: str) -> L
         name = car.get("standardName") or car.get("carName") or "奇瑞汽车"
         roof = car.get("sunroofType")
         # The Android client defaults the remote HVAC type to 1 when absent.
-        air = car.get("airType", 1)
+        air = car.get("airType")
+        # This vehicle exposes remote HVAC even when the car list omits the
+        # control type or reports zero; the Android client uses type 1 then.
+        if air is None or str(air) == "0":
+            air = 1
         vehicles.append(Vehicle(vin=vin, name=str(name),
                                 sunroof_type=str(roof) if roof is not None else None,
                                 air_type=str(air) if air is not None else None))
