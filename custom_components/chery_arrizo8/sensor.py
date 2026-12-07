@@ -28,7 +28,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             registered.domain == "sensor"
             and registered.platform == DOMAIN
             and registered.unique_id.startswith(prefix)
-            and registered.unique_id.removeprefix(prefix) not in ACTIVE_FIELDS | {"token_expiry", "last_successful_fetch", "other_status"}
+            and registered.unique_id.removeprefix(prefix) not in ACTIVE_FIELDS | {"token_expiry", "last_successful_fetch"}
         ):
             registry.async_remove(registered.entity_id)
     entities = [
@@ -39,36 +39,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     if token_expiry(entry.data[CONF_CAPTURE]) is not None:
         entities.append(CheryTokenExpirySensor(coordinator, entry))
     entities.append(CheryLastSuccessfulFetchSensor(coordinator, entry))
-    entities.append(CheryOtherStatusSensor(coordinator, entry))
     async_add_entities(entities)
-
-
-class CheryOtherStatusSensor(CoordinatorEntity[DataUpdateCoordinator[dict]], SensorEntity):
-    """Keep less understood returned fields available without cluttering the device page."""
-
-    _attr_has_entity_name = True
-    _attr_name = "其他车况字段（实验）"
-    _attr_icon = "mdi:car-info"
-
-    def __init__(self, coordinator: DataUpdateCoordinator[dict], entry: ConfigEntry) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{entry.unique_id}_other_status"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},
-            name="奇瑞艾瑞泽8", manufacturer="奇瑞汽车", model="艾瑞泽8",
-        )
-
-    @property
-    def native_value(self) -> int:
-        return len(self.extra_state_attributes)
-
-    @property
-    def extra_state_attributes(self) -> dict:
-        return {
-            key: self.coordinator.data[key]
-            for key, _label in safe_status_fields(self.coordinator.data)
-            if key not in ACTIVE_FIELDS
-        }
 
 
 class CheryTokenExpirySensor(CoordinatorEntity[DataUpdateCoordinator[dict]], SensorEntity):

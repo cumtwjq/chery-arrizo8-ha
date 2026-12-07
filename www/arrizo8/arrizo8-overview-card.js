@@ -1,4 +1,4 @@
-/* Arrizo 8 owner dashboard v1. No network calls to Chery; reads HA state only. */
+/* Arrizo 8 owner dashboard v1.0.0. No network calls to Chery; reads HA state only. */
 // Fill these two values in your private HA copy only. Never publish the filled file.
 const AMAP_KEY = ""; // 高德开放平台：Web 端（JS API）Key
 const AMAP_SECURITY_CODE = ""; // 同一个 Key 对应的安全密钥 securityJsCode
@@ -142,7 +142,7 @@ class Arrizo8OverviewCard extends HTMLElement {
     if (!this._config || !value) return;
     const states = [
       ...Object.keys(FIELD_LABELS).map((key) => this._state(key)),
-      ...["lock_control", "window_control", "find_car_control", "climate_control", "windows_close_control", "trunk_open_control", "sunroof_close_control", "engine_start_control"].map((key) => this._controlEntity(key)?.state),
+      ...["lock_control", "window_control", "find_car_control", "climate_control", "windows_close_control", "sunroof_close_control", "engine_start_control"].map((key) => this._controlEntity(key)?.state),
     ];
     if (this._previousStates?.every((state, index) => state === states[index])) return;
     this._previousStates = states;
@@ -202,7 +202,6 @@ class Arrizo8OverviewCard extends HTMLElement {
       find_car_control: ["button.", "寻车闪灯"],
       climate_control: ["climate.", "智能空调（实验）"],
       windows_close_control: ["button.", "全部车窗关闭（实验）"],
-      trunk_open_control: ["button.", "打开后备厢（实验）"],
       sunroof_close_control: ["button.", "关闭天窗（实验）"],
       engine_start_control: ["button.", "远程启动发动机（实验）"],
     };
@@ -390,7 +389,7 @@ class Arrizo8OverviewCard extends HTMLElement {
               <div><span>车门</span><strong>${esc(this._summary(DOORS.slice(0, 4)))}</strong></div>
               <div class="${this._controlEntity("window_control") && this._summary(WINDOWS) !== "状态未知" ? "window-action" : ""}" id="windows-status" ${this._controlEntity("window_control") && this._summary(WINDOWS) !== "状态未知" ? 'role="button" tabindex="0" aria-label="切换全部车窗"' : ""}><span>车窗</span><strong>${esc(this._summary(WINDOWS))}</strong></div>
               <div class="${this._controlEntity("sunroof_close_control") && this._open("sunroof") === true ? "status-action" : ""}" id="sunroof-status" ${this._controlEntity("sunroof_close_control") && this._open("sunroof") === true ? 'role="button" tabindex="0" aria-label="关闭天窗"' : ""}><span>天窗</span><strong>${esc(this._status("sunroof"))}</strong></div>
-              <div class="${this._controlEntity("trunk_open_control") && this._open("trunk") === false ? "status-action" : ""}" id="trunk-status" ${this._controlEntity("trunk_open_control") && this._open("trunk") === false ? 'role="button" tabindex="0" aria-label="打开后备厢"' : ""}><span>后备厢</span><strong>${esc(this._status("trunk"))}</strong></div>
+              <div><span>后备厢</span><strong>${esc(this._status("trunk"))}</strong></div>
               <div><span>前车盖</span><strong>${esc(this._status("hood"))}</strong></div>
               <div class="${this._controlEntity("engine_start_control") && this._open("engine") === false ? "status-action" : ""}" id="engine-status" ${this._controlEntity("engine_start_control") && this._open("engine") === false ? 'role="button" tabindex="0" aria-label="远程启动发动机"' : ""}><span>发动机</span><strong>${esc(this._status("engine"))}</strong></div>
             </div>
@@ -438,7 +437,6 @@ class Arrizo8OverviewCard extends HTMLElement {
     this.shadowRoot.getElementById("find-car-control")?.addEventListener("click", () => this._runControl("find_car_control", "寻车闪灯", "press"));
     for (const [id, key, label] of [
       ["sunroof-status", "sunroof_close_control", "关闭天窗"],
-      ["trunk-status", "trunk_open_control", "打开后备厢"],
       ["engine-status", "engine_start_control", "远程启动发动机"],
     ]) {
       const element = this.shadowRoot.getElementById(id);

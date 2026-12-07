@@ -80,8 +80,6 @@ def requests_for_token(token: str, source: dict[str, Any] | None = None) -> dict
         "windows_open": _request(CONTROL_PREFIX + "windowState", token, user_id, vin, windowState="3"),
         "windows_vent": _request(CONTROL_PREFIX + "windowState", token, user_id, vin, windowState="1"),
         "windows_close": _request(CONTROL_PREFIX + "windowState", token, user_id, vin, windowState="0"),
-        "trunk_open": _request(CONTROL_PREFIX + "liftgateOperateState", token, user_id, vin,
-                               liftgateOperateState="1"),
         "engine_start": _request(CONTROL_PREFIX + "engineState", token, user_id, vin,
                                  engineState="1", engineTime=15),
     }

@@ -43,12 +43,13 @@ class RequestBuildingTests(unittest.TestCase):
         self.assertEqual(requests[personal.CONF_USER_ID], "user-from-login")
         self.assertEqual(set(requests[const.CONF_CONTROLS]), {
             "find_car", "unlock", "lock", "windows_open", "windows_vent",
-            "windows_close", "trunk_open", "engine_start", "sunroof_open",
+            "windows_close", "engine_start", "sunroof_open",
             "sunroof_close", "sunroof_tilt", "air_on", "air_off",
         })
         engine = json.loads(json.loads(requests[const.CONF_CONTROLS]["engine_start"]["body"])["data"])
         self.assertEqual((engine["engineState"], engine["engineTime"]), ("1", 15))
         self.assertNotIn("trunk_close", requests[const.CONF_CONTROLS])
+        self.assertNotIn("trunk_open", requests[const.CONF_CONTROLS])
         for request in (requests[const.CONF_CAPTURE], *requests[const.CONF_CONTROLS].values()):
             inner = json.loads(json.loads(request["body"])["data"])
             self.assertEqual(inner["vin"], vin)

@@ -13,6 +13,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers import entity_registry as er
 
 from .api import CaptureError
 from .const import CONF_CAPTURE, CONF_CONTROLS, DOMAIN
@@ -25,7 +26,6 @@ NAMES = {
     "windows_open": "全部车窗打开（实验）",
     "windows_vent": "全部车窗通风（实验）",
     "windows_close": "全部车窗关闭（实验）",
-    "trunk_open": "打开后备厢（实验）",
     "engine_start": "远程启动发动机（实验）",
     "sunroof_open": "打开天窗（实验）",
     "sunroof_close": "关闭天窗（实验）",
@@ -36,7 +36,6 @@ ICONS = {
     "windows_open": "mdi:car-door",
     "windows_vent": "mdi:car-door",
     "windows_close": "mdi:car-door-lock",
-    "trunk_open": "mdi:car-back",
     "engine_start": "mdi:engine",
     "sunroof_open": "mdi:car-convertible",
     "sunroof_close": "mdi:car-convertible",
@@ -45,6 +44,12 @@ ICONS = {
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
+    registry = er.async_get(hass)
+    retired = {f"{entry.unique_id}_{kind}_button" for kind in ("trunk_open", "trunk_close")}
+    for registered in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if (registered.domain == "button" and registered.platform == DOMAIN
+                and registered.unique_id in retired):
+            registry.async_remove(registered.entity_id)
     controls = entry.data.get(CONF_CONTROLS, {})
     async_add_entities([
         CheryControlButton(hass, entry, kind) for kind in NAMES if kind in controls
