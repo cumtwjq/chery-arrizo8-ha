@@ -1,4 +1,4 @@
-/* Arrizo 8 owner dashboard v1.0.0. No network calls to Chery; reads HA state only. */
+/* Arrizo 8 owner dashboard v1.0.1. No network calls to Chery; reads HA state only. */
 // Fill these two values in your private HA copy only. Never publish the filled file.
 const AMAP_KEY = ""; // 高德开放平台：Web 端（JS API）Key
 const AMAP_SECURITY_CODE = ""; // 同一个 Key 对应的安全密钥 securityJsCode
