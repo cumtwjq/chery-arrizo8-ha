@@ -18,13 +18,13 @@ iPhone 的“导航”按钮使用高德 `iosamap://path` 路线链接；电脑�
 
 ## 安装
 
-1. 从 [Releases](https://github.com/cumtwjq/chery-arrizo8-ha/releases/latest) 下载 `chery_arrizo8-1.0.0.zip`，将其中 `www/arrizo8/` 内的文件上传到 HA 的 `/config/www/arrizo8/`，保留子文件夹结构。集成安装包也包含相同的 `www/arrizo8/` 目录；已上传该目录的用户无需再下载卡片压缩包。
+1. 从 [Releases](https://github.com/cumtwjq/chery-arrizo8-ha/releases/latest) 下载 `chery_arrizo8-1.0.0-fresh-card.zip`，将其中 `www/arrizo8/` 内的文件上传到 HA 的 `/config/www/arrizo8/`，保留子文件夹结构。已有集成不需要重新登录。
 2. 完整高德地图需要你自己的高德 Web 端（JS API）Key 与安全密钥。建议把两项写在本仪表板的手动卡片 YAML 中（见第 4 步），以后覆盖升级 JS 不会擦掉；也可像以前那样只在 HA 的私人 JS 文件开头填写 `AMAP_KEY`、`AMAP_SECURITY_CODE`。不要把填好密钥的文件提交到公开仓库。此前已把 Key 写在 JS 中的用户，**覆盖 JS 前先备份那两行**；如果已覆盖，需从自己的备份或高德控制台重新取回。缺少任一项时会退回嵌入地图，它要求 Ctrl/Cmd 才能滚轮缩放，也没有卫星／标准缩略图。
-3. 在 HA 的 **设置 → 仪表板 → 右上角菜单 → 资源** 中，将资源网址设为 `/local/arrizo8/arrizo8-overview-card.js?v=1.0.0`，类型保持 **JavaScript 模块**。地图保留此前确认的功能：直接滚轮缩放、标准／卫星缩略图、独立 2D／3D、导航和返回车辆位置。覆盖文件后强制刷新浏览器；HA App 请退出并重新打开。如果此前用过同一个资源地址，可能还需清理该站点缓存。地图缩放范围在电脑和手机上均限制为 3～18 级。
-4. 在“艾瑞泽8”仪表板中把视图类型设为 **面板**。编辑仪表板，添加 **手动卡片**，内容为：
+3. 在 HA 的 **设置 → 仪表板 → 右上角菜单 → 资源** 中，把旧资源地址替换成 `/local/arrizo8/arrizo8-overview-card-1.0.0.js?v=1.0.0`，类型保持 **JavaScript 模块**。这是新文件名，绕开之前同名文件的长期缓存；版本仍为 1.0.0，没有 `gaode11-fix1` 后缀。地图保留此前确认的功能：直接滚轮缩放、标准／卫星缩略图、独立 2D／3D、导航和返回车辆位置。地图缩放范围在电脑和手机上均限制为 3～18 级。
+4. 在“艾瑞泽8”仪表板中把视图类型设为 **面板**。编辑仪表板，把原手动卡片的 `type` 改成下面的新名称：
 
 ```yaml
-type: custom:arrizo8-overview-card
+type: custom:arrizo8-overview-card-1-0-0
 amap_key: 你的高德Web端Key
 amap_security_code: 对应的安全密钥
 ```
@@ -32,7 +32,7 @@ amap_security_code: 对应的安全密钥
 实体会按“奇瑞艾瑞泽8”的名称自动匹配。若你在 HA 中重命名过实体，个别数据可能显示 `—` 或“未知”；可在卡片 YAML 里显式指定。例如：
 
 ```yaml
-type: custom:arrizo8-overview-card
+type: custom:arrizo8-overview-card-1-0-0
 entities:
   range: sensor.你的剩余续航实体
   fuel: sensor.你的剩余油量实体

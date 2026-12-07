@@ -11,7 +11,7 @@
 
 ## 安装
 
-从 [Releases](https://github.com/cumtwjq/chery-arrizo8-ha/releases/latest) 下载 `chery_arrizo8-1.0.0.zip`。将压缩包中的 `custom_components/chery_arrizo8` 放到 HA 的 `/config/custom_components/`，重启 HA。在“设置 → 设备与服务”添加“奇瑞艾瑞泽8”，输入自己的奇瑞汽车账号密码，选择车辆。已有旧版条目可在“配置”中重新登录；无需先删除条目，重启前请备份旧目录。详情见 [安装说明](INSTALL.md)。
+从 [Releases](https://github.com/cumtwjq/chery-arrizo8-ha/releases/latest) 下载 `chery_arrizo8-1.0.0-fresh-card.zip`。将压缩包中的 `custom_components/chery_arrizo8` 放到 HA 的 `/config/custom_components/`，重启 HA。在“设置 → 设备与服务”添加“奇瑞艾瑞泽8”，输入自己的奇瑞汽车账号密码，选择车辆。已有旧版条目可在“配置”中重新登录；无需先删除条目，重启前请备份旧目录。详情见 [安装说明](INSTALL.md)。
 
 卡片文件随安装包一起提供；安装与资源配置见 [卡片说明](CARD.md)。
 
