@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 
 from aiohttp import ClientError
@@ -112,4 +113,13 @@ class CheryControlButton(ButtonEntity):
             await send_control(async_get_clientsession(self.hass), self.entry.data[CONF_CONTROLS][self.kind])
         except (CaptureError, ClientError, TimeoutError) as err:
             raise HomeAssistantError("控制请求未获服务器确认；请在 App 核对车辆状态后再操作") from err
+        if self.kind == "engine_start":
+            # The server accepts the command before the vehicle reports its new
+            # state. Read once after a short delay; never assume that accepted
+            # means the engine actually started.
+            await asyncio.sleep(3)
+            try:
+                await self.hass.data[DOMAIN][self.entry.entry_id].async_request_refresh()
+            except Exception:
+                pass
         self.async_write_ha_state()

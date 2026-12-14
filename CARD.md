@@ -18,7 +18,7 @@ iPhone 的“导航”按钮使用高德 `iosamap://path` 路线链接；电脑�
 
 ## 安装
 
-1. 从 [Releases](https://github.com/cumtwjq/chery-arrizo8-ha/releases/latest) 下载 `chery_arrizo8-1.0.1.zip`，将其中 `www/arrizo8/` 内的文件上传到 HA 的 `/config/www/arrizo8/`，保留子文件夹结构。已有集成不需要重新登录。
+1. 从 [Releases](https://github.com/cumtwjq/chery-arrizo8-ha/releases/latest) 下载 `chery_arrizo8-1.0.2.zip`，将其中 `www/arrizo8/` 内的文件上传到 HA 的 `/config/www/arrizo8/`，保留子文件夹结构。已有集成不需要重新登录。已安装 1.0.1 卡片的用户无需重新上传卡片。
 2. 完整高德地图需要你自己的高德 Web 端（JS API）Key 与安全密钥。建议把两项写在本仪表板的手动卡片 YAML 中（见第 4 步），以后覆盖升级 JS 不会擦掉；也可像以前那样只在 HA 的私人 JS 文件开头填写 `AMAP_KEY`、`AMAP_SECURITY_CODE`。不要把填好密钥的文件提交到公开仓库。此前已把 Key 写在 JS 中的用户，**覆盖 JS 前先备份那两行**；如果已覆盖，需从自己的备份或高德控制台重新取回。缺少任一项时会退回嵌入地图，它要求 Ctrl/Cmd 才能滚轮缩放，也没有卫星／标准缩略图。
 3. 在 HA 的 **设置 → 仪表板 → 右上角菜单 → 资源** 中，把旧资源地址替换成 `/local/arrizo8/arrizo8-overview-card.js?v=1.0.1`，类型保持 **JavaScript 模块**。只保留这一条艾瑞泽8卡片资源。地图保留此前确认的功能：直接滚轮缩放、标准／卫星缩略图、独立 2D／3D、导航和返回车辆位置。地图缩放范围在电脑和手机上均限制为 3～18 级。
 4. 在“艾瑞泽8”仪表板中把视图类型设为 **面板**。编辑仪表板，使用原来的卡片类型：
