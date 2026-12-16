@@ -18,7 +18,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import CaptureError
-from .const import CONF_CAPTURE, CONF_CONTROLS, DOMAIN
+from .const import CONF_CAPTURE, CONF_CONTROLS, CONTROL_REFRESH_DELAY_SECONDS, DOMAIN
 from .control import _header, _vehicle, send_control
 from .credentials import token_expiry
 from .measurement import numeric_value
@@ -129,7 +129,7 @@ class CheryClimate(CoordinatorEntity, ClimateEntity):
                 raise HomeAssistantError("空调命令未获服务器确认，请在奇瑞 App 核对状态") from err
             if on:
                 self._requested_temperature = temperature
-            await asyncio.sleep(5)
+            await asyncio.sleep(CONTROL_REFRESH_DELAY_SECONDS)
             try:
                 await self.coordinator.async_request_refresh()
             except Exception:

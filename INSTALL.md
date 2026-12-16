@@ -1,7 +1,7 @@
 # 安装与升级
 
 1. 备份 HA 中的 `/config/custom_components/chery_arrizo8`，以及你自行填写过高德 Key 的 `/config/www/arrizo8/arrizo8-overview-card.js`。
-2. 解压 `chery_arrizo8-1.0.2.zip`，将 `custom_components/chery_arrizo8` 上传到 HA 的 `/config/custom_components/`，覆盖同名目录。若旧版留下不属于新版的 Python 文件，请删除旧目录后再上传新版。上传卡片时将 `www/arrizo8` 放到 `/config/www/`。从 1.0.1 升级只需覆盖 `button.py` 和 `manifest.json`，然后重启 HA；卡片 JS 未改动。
+2. 解压 `chery_arrizo8-1.0.3.zip`，将 `custom_components/chery_arrizo8` 上传到 HA 的 `/config/custom_components/`，覆盖同名目录。若旧版留下不属于新版的 Python 文件，请删除旧目录后再上传新版。将 `www/arrizo8` 上传到 `/config/www/`。从 1.0.2 升级可只覆盖集成目录中的 `button.py`、`switch.py`、`climate.py`、`const.py`、`manifest.json`，以及卡片 `www/arrizo8/arrizo8-overview-card.js`，然后重启 HA。若高德 Key 填在 JS 文件开头，覆盖前先备份；推荐将 Key 与安全密钥填在卡片 YAML 中。
 3. 重启 HA。新用户在“设置 → 设备与服务 → 添加集成”搜索“奇瑞艾瑞泽8”，输入已获车辆授权的手机号和密码，然后选择车辆。
 4. 旧版用户打开原集成的“配置”并重新登录。原实体尽量保持原有唯一 ID；请核对仪表板和自动化引用。登录同一账号可能让手机 App 退出。
 5. 确认车况正常、上报时间有值后，再测试车锁与寻车。其他控制标有“实验”，请只在车旁确认安全时操作。

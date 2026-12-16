@@ -17,7 +17,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import CaptureError
-from .const import CONF_CAPTURE, CONF_CONTROLS, DOMAIN
+from .const import CONF_CAPTURE, CONF_CONTROLS, CONTROL_REFRESH_DELAY_SECONDS, DOMAIN
 from .control import _header, _vehicle, send_control
 from .credentials import token_expiry
 from .lock_state import command_for_target, is_unlocked
@@ -113,7 +113,7 @@ class CheryLockSwitch(CoordinatorEntity, SwitchEntity):
                 await send_control(async_get_clientsession(self.hass), self.entry.data[CONF_CONTROLS][kind])
             except (CaptureError, ClientError, TimeoutError) as err:
                 raise HomeAssistantError("车锁命令未获服务器确认；请在 App 核对状态后再操作") from err
-            await asyncio.sleep(5)
+            await asyncio.sleep(CONTROL_REFRESH_DELAY_SECONDS)
             try:
                 await self.coordinator.async_request_refresh()
             except Exception:
@@ -193,7 +193,7 @@ class CheryWindowsSwitch(CoordinatorEntity, SwitchEntity):
                 await send_control(async_get_clientsession(self.hass), self.entry.data[CONF_CONTROLS][kind])
             except (CaptureError, ClientError, TimeoutError) as err:
                 raise HomeAssistantError("车窗命令未获服务器确认，请在 App 核对状态") from err
-            await asyncio.sleep(5)
+            await asyncio.sleep(CONTROL_REFRESH_DELAY_SECONDS)
             try:
                 await self.coordinator.async_request_refresh()
             except Exception:

@@ -17,7 +17,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers import entity_registry as er
 
 from .api import CaptureError
-from .const import CONF_CAPTURE, CONF_CONTROLS, DOMAIN
+from .const import CONF_CAPTURE, CONF_CONTROLS, CONTROL_REFRESH_DELAY_SECONDS, DOMAIN
 from .control import _header, _vehicle, send_control
 from .credentials import token_expiry
 
@@ -113,13 +113,12 @@ class CheryControlButton(ButtonEntity):
             await send_control(async_get_clientsession(self.hass), self.entry.data[CONF_CONTROLS][self.kind])
         except (CaptureError, ClientError, TimeoutError) as err:
             raise HomeAssistantError("控制请求未获服务器确认；请在 App 核对车辆状态后再操作") from err
-        if self.kind == "engine_start":
-            # The server accepts the command before the vehicle reports its new
-            # state. Read once after a short delay; never assume that accepted
-            # means the engine actually started.
-            await asyncio.sleep(3)
-            try:
-                await self.hass.data[DOMAIN][self.entry.entry_id].async_request_refresh()
-            except Exception:
-                pass
+        # The server accepts the command before the vehicle reports its new
+        # state. Read once after a short delay; never assume that accepted
+        # means the requested physical action actually happened.
+        await asyncio.sleep(CONTROL_REFRESH_DELAY_SECONDS)
+        try:
+            await self.hass.data[DOMAIN][self.entry.entry_id].async_request_refresh()
+        except Exception:
+            pass
         self.async_write_ha_state()
