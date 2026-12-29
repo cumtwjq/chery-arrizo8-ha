@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import asyncio
+import logging
 from datetime import datetime, timezone
 
 import voluptuous as vol
@@ -30,13 +31,10 @@ from .personal import (
 
 CONF_PHONE = "phone"
 CONF_PASSWORD = "password"
-CONF_APP_BODY_KEY = "app_body_key"
+_LOGGER = logging.getLogger(__name__)
 LOGIN_SCHEMA = vol.Schema({
     vol.Required(CONF_PHONE): selector.TextSelector(),
     vol.Required(CONF_PASSWORD): selector.TextSelector(
-        selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
-    ),
-    vol.Optional(CONF_APP_BODY_KEY): selector.TextSelector(
         selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
     ),
 })
@@ -50,6 +48,7 @@ def _entry_data(result: LoginResult, vin: str) -> dict:
         CONF_AIR_TYPE: vehicle.air_type,
     })
     data[CONF_APP_REFRESH_TOKEN] = result.refresh_token
+    data[CONF_PHONE] = result.phone
     data[CONF_APP_LAST_REFRESH] = datetime.now(timezone.utc).isoformat()
     return data
 
@@ -109,12 +108,10 @@ class CheryArrizo8ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             result = await password_login(
                 async_get_clientsession(self.hass),
                 str(user_input[CONF_PHONE]).strip(), user_input[CONF_PASSWORD],
-                user_input.get(CONF_APP_BODY_KEY),
             )
             return result, None
         except LoginError as err:
-            if err.step == "app_body_key_format":
-                return None, "app_body_key_format"
+            _LOGGER.warning("Chery account login stopped at %s (HTTP %s)", err.step, err.http_status)
             if err.step == "app_login_rejected":
                 return None, "app_login_rejected"
             if err.step == "password_login_rejected":
@@ -233,7 +230,6 @@ class CheryArrizo8OptionsFlow(OptionsFlow):
                 result = await password_login(
                     async_get_clientsession(self.hass),
                     str(user_input[CONF_PHONE]).strip(), user_input[CONF_PASSWORD],
-                    user_input.get(CONF_APP_BODY_KEY),
                 )
                 vin = _configured_vin(self.config_entry)
                 if vin not in {car.vin for car in result.vehicles}:
@@ -251,9 +247,9 @@ class CheryArrizo8OptionsFlow(OptionsFlow):
                         await self.hass.config_entries.async_reload(self.config_entry.entry_id)
                         return self.async_create_entry(data={})
             except LoginError as err:
+                _LOGGER.warning("Chery account login stopped at %s (HTTP %s)", err.step, err.http_status)
                 errors["base"] = (
-                    "app_body_key_format" if err.step == "app_body_key_format"
-                    else "app_login_rejected" if err.step == "app_login_rejected"
+                    "app_login_rejected" if err.step == "app_login_rejected"
                     else "invalid_auth" if err.step == "password_login_rejected"
                     else "challenge_failed" if "challenge" in err.step
                     else "sdk_token_http_rejected" if err.step == "vehicle_SDK_token_http_rejected"

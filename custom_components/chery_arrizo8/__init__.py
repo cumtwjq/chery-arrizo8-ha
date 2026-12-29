@@ -47,7 +47,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         refresh = entry.data.get(CONF_APP_REFRESH_TOKEN)
         if not refresh:
             return
-        new_refresh, vehicle_token, dtsp_user_id = await renew_vehicle_token(session, refresh)
+        new_refresh, vehicle_token, dtsp_user_id = await renew_vehicle_token(
+            session, refresh, entry.data.get("phone")
+        )
         identity = dict(entry.data)
         if dtsp_user_id:
             identity["user_id"] = dtsp_user_id

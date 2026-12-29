@@ -6,8 +6,7 @@
         "description": "输入已获车辆授权的奇瑞账号。密码仅用于本次登录，不保存。",
         "data": {
           "phone": "手机号",
-          "password": "密码",
-          "app_body_key": "App 登录通道密钥（Base64，可选）"
+          "password": "密码"
         }
       },
       "vehicle": {
@@ -20,23 +19,20 @@
         "title": "重新登录奇瑞账号",
         "data": {
           "phone": "手机号",
-          "password": "密码",
-          "app_body_key": "App 登录通道密钥（Base64，可选）"
+          "password": "密码"
         }
       },
       "reauth_confirm": {
         "title": "登录凭证失效",
         "data": {
           "phone": "手机号",
-          "password": "密码",
-          "app_body_key": "App 登录通道密钥（Base64，可选）"
+          "password": "密码"
         }
       }
     },
     "error": {
       "invalid_auth": "奇瑞登录接口拒绝了请求，请核对账号密码",
-      "app_body_key_format": "App 登录通道密钥格式错误，应为 16、24 或 32 字节的 Base64 字符串",
-      "app_login_rejected": "奇瑞拒绝了加密登录请求，请检查账号密码与通道密钥",
+      "app_login_rejected": "奇瑞拒绝了登录请求，请检查账号密码",
       "cannot_connect": "无法连接奇瑞服务",
       "invalid_vehicle": "此账号没有获授权的目标车辆",
       "status_unavailable": "登录成功，但车况请求未通过验证",
@@ -66,15 +62,13 @@
         "description": "密码仅用于本次登录，不保存。",
         "data": {
           "phone": "手机号",
-          "password": "密码",
-          "app_body_key": "App 登录通道密钥（Base64，可选）"
+          "password": "密码"
         }
       }
     },
     "error": {
       "invalid_auth": "奇瑞登录接口拒绝了请求，请核对账号密码",
-      "app_body_key_format": "App 登录通道密钥格式错误，应为 16、24 或 32 字节的 Base64 字符串",
-      "app_login_rejected": "奇瑞拒绝了加密登录请求，请检查账号密码与通道密钥",
+      "app_login_rejected": "奇瑞拒绝了登录请求，请检查账号密码",
       "cannot_connect": "无法连接奇瑞服务",
       "invalid_vehicle": "此账号没有获授权的目标车辆",
       "challenge_failed": "奇瑞加密挑战失败，账号尚未验证",

@@ -7,7 +7,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 
 ROOT = Path(__file__).parent
-DESTINATION = ROOT / "releases" / "chery_arrizo8-1.0.5.zip"
+DESTINATION = ROOT / "releases" / "chery_arrizo8-1.1.0.zip"
 CARD_SOURCES = sorted(path for path in (ROOT / "www" / "arrizo8").rglob("*") if path.is_file())
 SOURCES = [
     *sorted((ROOT / "custom_components" / "chery_arrizo8").rglob("*.py")),
@@ -17,6 +17,7 @@ SOURCES = [
     ROOT / "DASHBOARD.md",
     ROOT / "CARD.md",
     ROOT / "README.md",
+    ROOT / "THIRD_PARTY_NOTICES.md",
 ]
 
 DESTINATION.parent.mkdir(exist_ok=True)

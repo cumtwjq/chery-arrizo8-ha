@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -23,14 +22,16 @@ STATUS_PATH = "/cheryAppData/vehicleRealtimeData/getVehicleConditionData"
 CONTROL_PREFIX = "/cheryAppControl/vehicleRemoteControl/vehicleCommand/"
 
 
-@lru_cache(maxsize=1)
+_SIGNING_KEY = json.loads(
+    Path(__file__).with_name("sdk_config.json").read_text(encoding="utf-8")
+).get("signing_key")
+if not isinstance(_SIGNING_KEY, str) or not _SIGNING_KEY:
+    raise ValueError("SDK signing key missing")
+
+
 def signing_key() -> str:
-    """Read the SDK key extracted from the official APK, never an owner capture."""
-    path = Path(__file__).with_name("sdk_config.json")
-    key = json.loads(path.read_text(encoding="utf-8")).get("signing_key")
-    if not isinstance(key, str) or not key:
-        raise ValueError("SDK signing key missing")
-    return key
+    """Return the SDK key loaded at import time, outside HA's event loop."""
+    return _SIGNING_KEY
 
 
 def token_from_entry(data: dict[str, Any]) -> str | None:
