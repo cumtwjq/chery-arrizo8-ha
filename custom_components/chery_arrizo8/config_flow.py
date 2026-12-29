@@ -30,9 +30,13 @@ from .personal import (
 
 CONF_PHONE = "phone"
 CONF_PASSWORD = "password"
+CONF_APP_BODY_KEY = "app_body_key"
 LOGIN_SCHEMA = vol.Schema({
     vol.Required(CONF_PHONE): selector.TextSelector(),
     vol.Required(CONF_PASSWORD): selector.TextSelector(
+        selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+    ),
+    vol.Optional(CONF_APP_BODY_KEY): selector.TextSelector(
         selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
     ),
 })
@@ -105,12 +109,17 @@ class CheryArrizo8ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             result = await password_login(
                 async_get_clientsession(self.hass),
                 str(user_input[CONF_PHONE]).strip(), user_input[CONF_PASSWORD],
+                user_input.get(CONF_APP_BODY_KEY),
             )
             return result, None
         except LoginError as err:
+            if err.step == "app_body_key_format":
+                return None, "app_body_key_format"
+            if err.step == "app_login_rejected":
+                return None, "app_login_rejected"
             if err.step == "password_login_rejected":
                 return None, "invalid_auth"
-            if err.step in {"login_challenge_rejected", "challenge_format", "login_challenge_format"}:
+            if err.step in {"login_challenge_rejected", "challenge_format", "login_challenge_format", "login_challenge_http_rejected"}:
                 return None, "challenge_failed"
             if err.step in {"password_login_format", "input"}:
                 return None, "login_response"
@@ -218,6 +227,7 @@ class CheryArrizo8OptionsFlow(OptionsFlow):
                 result = await password_login(
                     async_get_clientsession(self.hass),
                     str(user_input[CONF_PHONE]).strip(), user_input[CONF_PASSWORD],
+                    user_input.get(CONF_APP_BODY_KEY),
                 )
                 vin = _configured_vin(self.config_entry)
                 if vin not in {car.vin for car in result.vehicles}:
@@ -236,7 +246,9 @@ class CheryArrizo8OptionsFlow(OptionsFlow):
                         return self.async_create_entry(data={})
             except LoginError as err:
                 errors["base"] = (
-                    "invalid_auth" if err.step == "password_login_rejected"
+                    "app_body_key_format" if err.step == "app_body_key_format"
+                    else "app_login_rejected" if err.step == "app_login_rejected"
+                    else "invalid_auth" if err.step == "password_login_rejected"
                     else "challenge_failed" if "challenge" in err.step
                     else "sdk_token_failed" if "SDK_token" in err.step or "sdk_token" in err.step
                     else "vehicle_list_failed" if "vehicle_list" in err.step

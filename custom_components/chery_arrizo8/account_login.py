@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import base64
+import json
+import os
 import re
 from dataclasses import dataclass
 
@@ -17,6 +19,17 @@ HEADERS = {
     "Content-Type": "application/json; charset=utf-8",
     "User-Agent": "okhttp/5.2.1",
     "Accept-Language": "zh-CN",
+}
+ENCRYPTED_HEADERS = {
+    "Accept": "application/json, text/plain, */*",
+    "Content-Type": "application/json; charset=UTF-8",
+    "Accept-Language": "zh-CN,zh;q=0.9",
+    "agent": "android",
+    "request-channel": "app",
+    "appVersion": "3.8.7",
+    "appVersionCode": "26112601",
+    "encryptFlag": "true",
+    "User-Agent": "Dart/3.10 (dart:io)",
 }
 
 
@@ -66,16 +79,51 @@ def _encrypt_password(password: str, random: str, iv: str) -> str:
     return base64.b64encode(encryptor.update(data) + encryptor.finalize()).decode("ascii")
 
 
-async def password_login(session: ClientSession, phone: str, password: str) -> LoginResult:
+def _body_key(value: str | None) -> bytes | None:
+    if not value:
+        return None
+    try:
+        key = base64.b64decode(value.strip(), validate=True)
+    except (ValueError, base64.binascii.Error) as err:
+        raise LoginError("app_body_key_format") from err
+    if len(key) not in (16, 24, 32):
+        raise LoginError("app_body_key_format")
+    return key
+
+
+def _app_encrypt(value: str, key: bytes) -> str:
+    """App/BFF envelope: random IV followed by AES-CBC PKCS7 ciphertext."""
+    iv = os.urandom(16)
+    padder = padding.PKCS7(128).padder()
+    data = padder.update(value.encode("utf-8")) + padder.finalize()
+    encryptor = Cipher(algorithms.AES(key), modes.CBC(iv)).encryptor()
+    return base64.b64encode(iv + encryptor.update(data) + encryptor.finalize()).decode("ascii")
+
+
+def _login_request(session: ClientSession, path: str, payload: dict, key: bytes | None):
+    if key is None:
+        return session.post(BASE + path, json=payload, headers=HEADERS, timeout=20)
+    # The current Android client encrypts the body and terminal query separately.
+    query = _app_encrypt("terminal=3", key).replace("+", "-")
+    body = _app_encrypt(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), key)
+    return session.post(
+        BASE + path, params={"encryptParam": query}, data=body,
+        headers=ENCRYPTED_HEADERS, timeout=20,
+    )
+
+
+async def password_login(
+    session: ClientSession, phone: str, password: str, app_body_key: str | None = None,
+) -> LoginResult:
     """Log in once; only refresh and SDK tokens are returned for storage."""
     if not re.fullmatch(r"1\d{10}", phone) or not password:
         raise LoginError("input")
+    key = _body_key(app_body_key)
 
-    async with session.post(
-        BASE + "/common/secret", json={"algorithm": "aes", "username": phone},
-        headers=HEADERS, timeout=20,
-    ) as response:
-        response.raise_for_status()
+    challenge_body = {} if key is not None else {"algorithm": "aes", "username": phone}
+    async with _login_request(session, "/common/secret", challenge_body, key) as response:
+        if response.status >= 400:
+            raise LoginError("login_challenge_http_rejected")
         challenge = _data(await response.json(content_type=None), "login challenge")
     if not isinstance(challenge, dict):
         raise LoginError("challenge_format")
@@ -86,13 +134,19 @@ async def password_login(session: ClientSession, phone: str, password: str) -> L
         raise LoginError("challenge_format")
     encrypted = _encrypt_password(password, random, iv)
 
-    async with session.post(
-        BASE + "/uaa/mobile/token/secret/app",
-        json={"username": phone, "password": encrypted, "client_id": "bigapp"},
-        headers=HEADERS, timeout=20,
+    async with _login_request(
+        session, "/uaa/mobile/token/secret/app",
+        {"username": phone, "password": encrypted, "client_id": "bigapp"}, key,
     ) as response:
+        if response.status in (400, 401, 403):
+            raise LoginError("app_login_rejected" if key is not None else "password_login_rejected")
         response.raise_for_status()
-        tokens = _data(await response.json(content_type=None), "password login")
+        try:
+            tokens = _data(await response.json(content_type=None), "password login")
+        except LoginError as err:
+            if key is not None and err.step == "password_login_rejected":
+                raise LoginError("app_login_rejected") from err
+            raise
     if not isinstance(tokens, dict):
         raise LoginError("password_login_format")
     access = tokens.get("accessToken") or tokens.get("access_token")
@@ -102,8 +156,10 @@ async def password_login(session: ClientSession, phone: str, password: str) -> L
 
     async with session.post(
         TSP_URL, params={"access_token": access, "terminal": "3"},
-        json={"phone": phone}, headers=HEADERS, timeout=20,
+        json={} if key is not None else {"phone": phone}, headers=HEADERS, timeout=20,
     ) as response:
+        if response.status >= 400:
+            raise LoginError("vehicle_SDK_token_http_rejected")
         response.raise_for_status()
         tsp = _data(await response.json(content_type=None), "vehicle SDK token")
     if not isinstance(tsp, dict):
@@ -120,6 +176,8 @@ async def password_login(session: ClientSession, phone: str, password: str) -> L
         params={"mergeAuthFlag": "1", "ntspUrlFlag": "1", "access_token": access, "terminal": "3"},
         headers=HEADERS, timeout=20,
     ) as response:
+        if response.status >= 400:
+            raise LoginError("vehicle_list_http_rejected")
         response.raise_for_status()
         cars = _data(await response.json(content_type=None), "vehicle list")
     if isinstance(cars, dict):
