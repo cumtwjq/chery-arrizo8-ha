@@ -156,7 +156,7 @@ async def password_login(
 
     async with session.post(
         TSP_URL, params={"access_token": access, "terminal": "3"},
-        json={} if key is not None else {"phone": phone}, headers=HEADERS, timeout=20,
+        data=b"{}", headers=HEADERS, timeout=20,
     ) as response:
         if response.status >= 400:
             raise LoginError("vehicle_SDK_token_http_rejected")
@@ -167,8 +167,10 @@ async def password_login(
     sdk_token = tsp.get("sdk_token")
     # VCK vehicle-status/control requests use dtspUserId, not TSP's userId.
     user_id = tsp.get("dtspUserId")
-    if not isinstance(sdk_token, str) or sdk_token.count(".") != 2 or user_id is None or not str(user_id).strip():
+    if not isinstance(sdk_token, str) or sdk_token.count(".") != 2:
         raise LoginError("sdk_token_format")
+    if user_id is None or not str(user_id).strip():
+        raise LoginError("sdk_user_id_missing")
     user_id = str(user_id)
 
     async with session.get(

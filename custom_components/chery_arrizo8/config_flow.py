@@ -123,8 +123,14 @@ class CheryArrizo8ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 return None, "challenge_failed"
             if err.step in {"password_login_format", "input"}:
                 return None, "login_response"
-            if err.step.startswith("vehicle_SDK_token") or err.step == "sdk_token_format":
-                return None, "sdk_token_failed"
+            if err.step == "vehicle_SDK_token_http_rejected":
+                return None, "sdk_token_http_rejected"
+            if err.step == "vehicle_SDK_token_rejected":
+                return None, "sdk_token_business_rejected"
+            if err.step == "sdk_token_format":
+                return None, "sdk_token_format"
+            if err.step == "sdk_user_id_missing":
+                return None, "sdk_user_id_missing"
             return None, "vehicle_list_failed"
         except (KeyError, TypeError):
             return None, "login_response"
@@ -250,7 +256,10 @@ class CheryArrizo8OptionsFlow(OptionsFlow):
                     else "app_login_rejected" if err.step == "app_login_rejected"
                     else "invalid_auth" if err.step == "password_login_rejected"
                     else "challenge_failed" if "challenge" in err.step
-                    else "sdk_token_failed" if "SDK_token" in err.step or "sdk_token" in err.step
+                    else "sdk_token_http_rejected" if err.step == "vehicle_SDK_token_http_rejected"
+                    else "sdk_token_business_rejected" if err.step == "vehicle_SDK_token_rejected"
+                    else "sdk_token_format" if err.step == "sdk_token_format"
+                    else "sdk_user_id_missing" if err.step == "sdk_user_id_missing"
                     else "vehicle_list_failed" if "vehicle_list" in err.step
                     else "login_response"
                 )
